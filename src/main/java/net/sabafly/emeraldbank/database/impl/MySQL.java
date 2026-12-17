@@ -3,14 +3,16 @@ package net.sabafly.emeraldbank.database.impl;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import net.sabafly.emeraldbank.EmeraldBank;
+import net.sabafly.emeraldbank.configuration.Settings;
 import net.sabafly.emeraldbank.database.Database;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Objects;
 
 public class MySQL extends Base implements Database {
 
-    private final HikariConfig config = new HikariConfig();
+    private HikariConfig config;
     private HikariDataSource dataSource;
 
     @Override
@@ -23,8 +25,8 @@ public class MySQL extends Base implements Database {
         }
     }
 
-    @Override
-    public void setup() {
+    static HikariConfig createHikariConfig(Settings.DatabaseSettings dbSettings) {
+        HikariConfig config = new HikariConfig();
         config.setPoolName("EmeraldBank-Pool");
 
         config.setMaximumPoolSize(10);
@@ -34,10 +36,20 @@ public class MySQL extends Base implements Database {
         config.setConnectionTimeout(5000);
 
         config.setDriverClassName("com.mysql.cj.jdbc.Driver");
-        config.setJdbcUrl("jdbc:mysql://" + EmeraldBank.config().database.host + ":" + EmeraldBank.config().database.port + "/" + EmeraldBank.config().database.database + "?useSSL=false");
-        config.addDataSourceProperty("user", EmeraldBank.config().database.username);
-        config.addDataSourceProperty("password", EmeraldBank.config().database.password);
+        config.setJdbcUrl("jdbc:mysql://" + dbSettings.host + ":" + dbSettings.port + "/" + dbSettings.database);
+        config.addDataSourceProperty("user", dbSettings.username);
+        config.addDataSourceProperty("password", dbSettings.password);
+        Settings.DatabaseSettings.SslMode sslMode = Objects.requireNonNullElse(
+                dbSettings.sslMode,
+                Settings.DatabaseSettings.SslMode.PREFERRED
+        );
+        config.addDataSourceProperty("sslMode", sslMode.name());
+        return config;
+    }
 
+    @Override
+    public void setup() {
+        config = createHikariConfig(EmeraldBank.config().database);
         dataSource = new HikariDataSource(config);
 
         super.setup();

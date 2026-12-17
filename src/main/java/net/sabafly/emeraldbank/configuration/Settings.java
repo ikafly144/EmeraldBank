@@ -259,6 +259,24 @@ public class Settings extends BaseConfig {
         @Comment("The password of the database.")
         public String password = "password";
 
+        @Comment("""
+                The SSL/TLS mode for MySQL connections.
+                DISABLED: Establish an unencrypted connection.
+                PREFERRED: Establish an encrypted connection if the server supports it, falling back to unencrypted.
+                REQUIRED: Require an encrypted connection without verifying the server certificate.
+                VERIFY_CA: Require an encrypted connection and verify the server certificate against the configured CA.
+                VERIFY_IDENTITY: Require an encrypted connection, verify the server certificate, and match the server hostname.
+                """)
+        public SslMode sslMode = SslMode.PREFERRED;
+
+        public enum SslMode {
+            DISABLED,
+            PREFERRED,
+            REQUIRED,
+            VERIFY_CA,
+            VERIFY_IDENTITY
+        }
+
         public @NotNull Database createDatabase() {
             return switch (type) {
                 case H2 -> new net.sabafly.emeraldbank.database.impl.H2();
