@@ -108,11 +108,14 @@ dependencies {
     annotationProcessor("org.projectlombok:lombok:1.18.48")
     paperweight.paperDevBundle(property("paperVersion") as String)
 
-    testImplementation(platform("org.junit:junit-bom:5.11.4"))
-    testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("org.mockito:mockito-core:5.25.0")
+    testImplementation("com.h2database:h2:2.5.252")
     testImplementation("com.github.MilkBowl:VaultAPI:1.7.1") {
+        isTransitive = false
+    }
+    testImplementation("me.clip:placeholderapi:2.12.3") {
         isTransitive = false
     }
 }
