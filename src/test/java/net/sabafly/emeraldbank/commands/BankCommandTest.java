@@ -315,6 +315,14 @@ class BankCommandTest {
         }
 
         @Override
+        public @NotNull List<BankMember> getBankMembers(@NotNull String bank) {
+            Set<UUID> bankOwners = owners.getOrDefault(bank, Set.of());
+            return members.getOrDefault(bank, Set.of()).stream()
+                    .map(uuid -> new BankMember(getUser(uuid), bankOwners.contains(uuid)))
+                    .toList();
+        }
+
+        @Override
         public @NotNull List<User> getOwners(String name) {
             return owners.getOrDefault(name, Set.of()).stream()
                     .map(this::getUser)
