@@ -51,11 +51,11 @@ public final class PayUtils {
             throw createCommandException(getMessages().errorBankingDisabled);
         }
         EconomyResponse withdrawResponse = economy().bankWithdraw(bankFrom, amount);
-        if (!withdrawResponse.transactionSuccess()) {
+        if (!withdrawResponse.transactionSuccess() || withdrawResponse.amount <= 0) {
             throw createCommandException(getMessages().errorBankingPay, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(bankFrom)), tagResolver("player", to.name()));
         }
         EconomyResponse depositResponse = economy().depositPlayer(to, withdrawResponse.amount - cost);
-        if (!depositResponse.transactionSuccess()) {
+        if (!depositResponse.transactionSuccess() || depositResponse.amount <= 0) {
             economy().bankDeposit(bankFrom, withdrawResponse.amount);
             throw createCommandException(getMessages().errorBankingPay, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(bankFrom)), tagResolver("player", to.name()));
         }

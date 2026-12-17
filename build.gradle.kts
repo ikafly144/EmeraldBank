@@ -10,8 +10,8 @@ plugins {
     id("io.papermc.paperweight.userdev") version "2.0.0-beta.24"
     id("xyz.jpenilla.run-paper") version "3.1.0"
     id("com.gradleup.shadow") version "9.6.1"
-    id("com.modrinth.minotaur") version "2.+"
-    id("io.papermc.hangar-publish-plugin") version "0.+"
+    id("com.modrinth.minotaur") version "2.10.0"
+    id("io.papermc.hangar-publish-plugin") version "0.1.4"
 }
 
 val projectGroup = project.findProperty("projectGroup") as String
@@ -108,7 +108,7 @@ dependencies {
     annotationProcessor("org.projectlombok:lombok:1.18.48")
     paperweight.paperDevBundle(property("paperVersion") as String)
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.14.5")
+    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("org.mockito:mockito-core:5.25.0")
     testImplementation("com.h2database:h2:2.5.252")
@@ -281,6 +281,7 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.test {
     useJUnitPlatform()
+    jvmArgs("-XX:+EnableDynamicAgentLoading")
 }
 
 tasks.named<Jar>("jar") {

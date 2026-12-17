@@ -8,10 +8,12 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -54,6 +56,14 @@ public abstract class Base implements Database {
 //            )
 //            """;
 
+    private static final String INDEX_USERS_BALANCE = "idx_emeraldbank_users_balance";
+    private static final String CREATE_INDEX_USERS_BALANCE =
+            "CREATE INDEX idx_emeraldbank_users_balance ON emeraldbank_users (balance DESC)";
+
+    private static final String INDEX_BANK_MEMBERS_MEMBER = "idx_emeraldbank_bank_members_member";
+    private static final String CREATE_INDEX_BANK_MEMBERS_MEMBER =
+            "CREATE INDEX idx_emeraldbank_bank_members_member ON emeraldbank_bank_members (member, is_owner, bank)";
+
     public abstract Connection getConnection();
 
     @Override
@@ -64,6 +74,8 @@ public abstract class Base implements Database {
             runner.execute(connection, CREATE_TABLE_USERS);
             runner.execute(connection, CREATE_TABLE_BANKS);
             runner.execute(connection, CREATE_TABLE_BANK_MEMBERS);
+            ensureIndex(connection, "emeraldbank_users", INDEX_USERS_BALANCE, CREATE_INDEX_USERS_BALANCE);
+            ensureIndex(connection, "emeraldbank_bank_members", INDEX_BANK_MEMBERS_MEMBER, CREATE_INDEX_BANK_MEMBERS_MEMBER);
 //            runner.execute(connection, CREATE_TABLE_TRANSACTIONS);
         } catch (Exception e) {
             e.printStackTrace();
@@ -76,6 +88,54 @@ public abstract class Base implements Database {
 
     private void ensureUserExists(Connection connection, @NotNull UUID uuid) throws SQLException {
         runner.update(connection, "INSERT IGNORE INTO emeraldbank_users (uuid, balance, use_wallet_first, offline_transaction) VALUES (?, 0, FALSE, NULL)", uuid.toString());
+    }
+
+    void ensureIndex(Connection connection, String tableName, String indexName, String createIndexSql) throws SQLException {
+        if (indexExists(connection, tableName, indexName)) {
+            return;
+        }
+        try {
+            runner.execute(connection, createIndexSql);
+        } catch (SQLException e) {
+            if (!isDuplicateIndexError(e)) {
+                throw e;
+            }
+        }
+    }
+
+    boolean indexExists(Connection connection, String tableName, String indexName) throws SQLException {
+        DatabaseMetaData metaData = connection.getMetaData();
+        String catalog = connection.getCatalog();
+        String schema = connection.getSchema();
+        String normalizedTable = metaData.storesUpperCaseIdentifiers()
+                ? tableName.toUpperCase(Locale.ROOT)
+                : metaData.storesLowerCaseIdentifiers()
+                ? tableName.toLowerCase(Locale.ROOT)
+                : tableName;
+
+        if (hasIndex(metaData, catalog, schema, normalizedTable, indexName)) {
+            return true;
+        }
+        if (!normalizedTable.equals(tableName)) {
+            return hasIndex(metaData, catalog, schema, tableName, indexName);
+        }
+        return false;
+    }
+
+    private boolean hasIndex(DatabaseMetaData metaData, String catalog, String schema, String tableName, String indexName) throws SQLException {
+        try (ResultSet rs = metaData.getIndexInfo(catalog, schema, tableName, false, true)) {
+            while (rs.next()) {
+                String existingIndexName = rs.getString("INDEX_NAME");
+                if (existingIndexName != null && existingIndexName.equalsIgnoreCase(indexName)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static boolean isDuplicateIndexError(SQLException e) {
+        return "42S11".equalsIgnoreCase(e.getSQLState()) || e.getErrorCode() == 1061;
     }
 
     @Override

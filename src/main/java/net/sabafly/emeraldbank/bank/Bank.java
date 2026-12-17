@@ -12,16 +12,24 @@ public class Bank {
         this.balance = balance;
     }
 
-    public void deposit(double amount) {
-        balance += amount;
+    public boolean deposit(double amount) {
+        if (!Double.isFinite(amount) || amount <= 0) {
+            return false;
+        }
+        double updated = balance + amount;
+        if (!Double.isFinite(updated)) {
+            return false;
+        }
+        balance = updated;
+        return true;
     }
 
-    public double withdraw(double amount) {
-        if (balance < amount) {
-            return 0;
+    public boolean withdraw(double amount) {
+        if (!Double.isFinite(amount) || amount <= 0 || balance < amount) {
+            return false;
         }
         balance -= amount;
-        return amount;
+        return true;
     }
 
     public double balance() {

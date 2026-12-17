@@ -10,6 +10,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -30,10 +31,14 @@ public class Economy extends VaultEconomy {
         this(EmeraldBank::database, EmeraldBank::config, player -> Optional.ofNullable(OpenInvAccess.getOpenInvPlayer(player)));
     }
 
+    Economy(Supplier<Database> databaseSupplier) {
+        this(databaseSupplier, EmeraldBank::config, player -> Optional.empty());
+    }
+
     public Economy(Supplier<Database> databaseSupplier, Supplier<Settings> settingsSupplier, Function<OfflinePlayer, Optional<Player>> playerLookup) {
-        this.databaseSupplier = databaseSupplier;
-        this.settingsSupplier = settingsSupplier;
-        this.playerLookup = playerLookup;
+        this.databaseSupplier = Objects.requireNonNull(databaseSupplier, "databaseSupplier");
+        this.settingsSupplier = Objects.requireNonNull(settingsSupplier, "settingsSupplier");
+        this.playerLookup = Objects.requireNonNull(playerLookup, "playerLookup");
     }
 
     private Database db() {
@@ -42,6 +47,13 @@ public class Economy extends VaultEconomy {
 
     private Settings settings() {
         return settingsSupplier.get();
+    }
+
+    private EconomyResponse validatePositiveAmount(double amount) {
+        if (!Double.isFinite(amount) || amount <= 0) {
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Amount must be a finite positive number");
+        }
+        return null;
     }
 
     private EconomyResponse createResponse(double amount, double balance, boolean success) {
@@ -125,6 +137,9 @@ public class Economy extends VaultEconomy {
 
     @Override
     public boolean has(OfflinePlayer player, double amount) {
+        if (!Double.isFinite(amount) || amount < 0) {
+            return false;
+        }
         return getBalance(player) >= amount;
     }
 
@@ -135,11 +150,9 @@ public class Economy extends VaultEconomy {
 
     @Override
     public EconomyResponse withdrawPlayer(OfflinePlayer player, double amount) {
-        if (amount < 0) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot withdraw negative amount");
-        }
-        if (amount == 0) {
-            return createResponse(0, getBalance(player), false);
+        EconomyResponse invalid = validatePositiveAmount(amount);
+        if (invalid != null) {
+            return invalid;
         }
         UUID uuid = player.getUniqueId();
         Optional<Player> onlineOrOpenInv = playerLookup.apply(player);
@@ -147,7 +160,10 @@ public class Economy extends VaultEconomy {
 
         if (onlineOrOpenInv.isEmpty()) {
             boolean succeeded = db().withdrawUserWallet(uuid, amount, true);
-            return createResponse(amount, getBalance(player), succeeded);
+            if (!succeeded) {
+                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, "Insufficient funds");
+            }
+            return createResponse(amount, getBalance(player), true);
         }
 
         Player p = onlineOrOpenInv.get();
@@ -163,12 +179,12 @@ public class Economy extends VaultEconomy {
             int invCount = getCurrencyCount(p, currency);
             int walletAvailable = (int) Math.floor(user.wallet());
             if (walletAvailable + invCount < required) {
-                return createResponse(amount, getBalance(player), false);
+                return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, "Insufficient funds");
             }
             int walletToDebit = Math.min(walletAvailable, required);
             if (walletToDebit > 0 && !db().withdrawUserWallet(uuid, walletToDebit)) {
                 if (invCount < required) {
-                    return createResponse(amount, getBalance(player), false);
+                    return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, "Insufficient funds");
                 }
                 walletToDebit = 0;
             }
@@ -247,7 +263,10 @@ public class Economy extends VaultEconomy {
             }
         }
 
-        return createResponse(amount, getBalance(player), succeeded);
+        if (!succeeded) {
+            return new EconomyResponse(0, getBalance(player), EconomyResponse.ResponseType.FAILURE, "Insufficient funds");
+        }
+        return createResponse(amount, getBalance(player), true);
     }
 
     @Override
@@ -257,8 +276,9 @@ public class Economy extends VaultEconomy {
 
     @Override
     public EconomyResponse depositPlayer(OfflinePlayer player, double amount) {
-        if (amount < 0) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot deposit negative amount");
+        EconomyResponse invalid = validatePositiveAmount(amount);
+        if (invalid != null) {
+            return invalid;
         }
         UUID uuid = player.getUniqueId();
         Optional<Player> onlineOrOpenInv = playerLookup.apply(player);
@@ -311,14 +331,24 @@ public class Economy extends VaultEconomy {
 
     @Override
     public EconomyResponse bankHas(String name, double amount) {
-        final double balance = bankBalance(name).balance;
-        return balance >= amount ? createResponse(amount, balance, true) : createResponse(amount, balance, false);
+        final var bank = db().getBank(name);
+        if (bank.isEmpty()) {
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank does not exist");
+        }
+        final double balance = bank.get().balance();
+        if (!Double.isFinite(amount) || amount < 0) {
+            return new EconomyResponse(0, balance, EconomyResponse.ResponseType.FAILURE, "Amount must be a finite non-negative number");
+        }
+        return balance >= amount
+                ? createResponse(amount, balance, true)
+                : new EconomyResponse(0, balance, EconomyResponse.ResponseType.FAILURE, "Insufficient funds");
     }
 
     @Override
     public EconomyResponse bankWithdraw(String name, double amount) {
-        if (amount < 0) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot withdraw negative amount");
+        EconomyResponse invalid = validatePositiveAmount(amount);
+        if (invalid != null) {
+            return invalid;
         }
         boolean succeeded = db().withdrawBank(name, amount);
         final var bank = db().getBank(name);
@@ -333,8 +363,9 @@ public class Economy extends VaultEconomy {
 
     @Override
     public EconomyResponse bankDeposit(String name, double amount) {
-        if (amount < 0) {
-            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot deposit negative amount");
+        EconomyResponse invalid = validatePositiveAmount(amount);
+        if (invalid != null) {
+            return invalid;
         }
         if (!db().depositBank(name, amount)) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank does not exist");
