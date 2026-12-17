@@ -72,11 +72,17 @@ public class EmeraldBankPlaceholderExpansion extends PlaceholderExpansion {
     public @Nullable String onRequest(OfflinePlayer player, @NotNull String params) {
         try {
             if (params.startsWith("balance_")) {
-                OfflinePlayer offlinePlayer = plugin.getServer().getOfflinePlayer(params.substring(8));
+                OfflinePlayer offlinePlayer = plugin.getServer().getOfflinePlayerIfCached(params.substring(8));
+                if (offlinePlayer == null) {
+                    return economy().format(0);
+                }
                 return economy().format(economy().getBalance(offlinePlayer));
             }
             if (params.startsWith("wallet_")) {
-                OfflinePlayer offlinePlayer = plugin.getServer().getOfflinePlayer(params.substring(7));
+                OfflinePlayer offlinePlayer = plugin.getServer().getOfflinePlayerIfCached(params.substring(7));
+                if (offlinePlayer == null) {
+                    return economy().format(0);
+                }
                 return economy().format(database().getUser(offlinePlayer.getUniqueId()).wallet());
             }
             if (params.startsWith("top_")) {
