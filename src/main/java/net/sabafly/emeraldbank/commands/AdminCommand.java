@@ -124,7 +124,8 @@ public class AdminCommand {
                                                     ensureBankingEnabled();
                                                     final String bank = getBank(context);
                                                     final int amount = getAmount(context);
-                                                    if (!economy().bankWithdraw(bank, amount).transactionSuccess()) {
+                                                    var response = economy().bankWithdraw(bank, amount);
+                                                    if (!response.transactionSuccess() || response.amount <= 0) {
                                                         throw createCommandException(getMessages().errorBankingWithdraw, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(bank)));
                                                     }
                                                     context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingWithdraw, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(bank)), tagResolver("cost", formatCurrency(0))));

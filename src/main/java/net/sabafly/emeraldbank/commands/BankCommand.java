@@ -17,6 +17,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.milkbowl.vault.economy.EconomyResponse;
 import net.sabafly.emeraldbank.bank.Bank;
 import net.sabafly.emeraldbank.bank.Economy;
+import net.sabafly.emeraldbank.bank.User;
 import net.sabafly.emeraldbank.database.Database;
 import net.sabafly.emeraldbank.util.PayUtils;
 import org.bukkit.Bukkit;
@@ -26,6 +27,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import static net.kyori.adventure.text.minimessage.MiniMessage.miniMessage;
 import static net.sabafly.emeraldbank.EmeraldBank.*;
@@ -169,16 +171,12 @@ public class BankCommand {
                                                                         .requires(context -> context.getSender().hasPermission("emeraldbank.banking.account.list"))
                                                                         .executes(context -> {
                                                                             final isBankMember result = getIsBankMember(context);
-                                                                            final var members = database().getMembers(result.account());
-                                                                            context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingMembers, tagResolver("bank", Component.text(result.account())), tagResolver("members", Component.join(JoinConfiguration.separators(Component.text(", "), Component.empty()), members.stream().map(m -> {
-                                                                                final boolean isOwner = economy().isBankOwner(result.account(), Bukkit.getOfflinePlayer(m.getUuid())).transactionSuccess();
-                                                                                return Component.empty()
-                                                                                        .color(isOwner ? NamedTextColor.GREEN : NamedTextColor.WHITE)
-                                                                                        .append(
-                                                                                                Component.text(m.getName())
-                                                                                                        .hoverEvent(HoverEvent.showText(Component.text(isOwner ? "Owner" : "Member")))
-                                                                                        );
-                                                                            }).toList()))));
+                                                                            final var members = database().getBankMembers(result.account());
+                                                                            context.getSource().getSender().sendMessage(miniMessage().deserialize(
+                                                                                    getMessages().bankingMembers,
+                                                                                    tagResolver("bank", Component.text(result.account())),
+                                                                                    tagResolver("members", formatBankMembers(members))
+                                                                            ));
                                                                             return Command.SINGLE_SUCCESS;
                                                                         })
                                                                         .build()
@@ -305,7 +303,7 @@ public class BankCommand {
                                                                             if (amount <= cost)
                                                                                 throw createCommandException(getMessages().errorBankingWithdrawCost, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(result.account)), tagResolver("cost", formatCurrency(cost)));
                                                                             var response = economy().bankWithdraw(result.account(), amount);
-                                                                            if (!response.transactionSuccess()) {
+                                                                            if (!response.transactionSuccess() || response.amount <= 0) {
                                                                                 throw createCommandException(getMessages().errorBankingWithdraw, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(result.account)));
                                                                             }
                                                                             if ((context.getSource().getExecutor() instanceof Player player) && !economy().depositPlayer(player, response.amount - cost).transactionSuccess()) {
@@ -399,13 +397,32 @@ public class BankCommand {
 
 
 
+    static Component formatBankMembers(List<Database.BankMember> members) {
+        return formatBankMembers(members, User::getName);
+    }
+
+    static Component formatBankMembers(List<Database.BankMember> members, Function<User, String> nameResolver) {
+        return Component.join(
+                JoinConfiguration.separators(Component.text(", "), Component.empty()),
+                members.stream().map(member -> {
+                    final boolean isOwner = member.isOwner();
+                    return Component.empty()
+                            .color(isOwner ? NamedTextColor.GREEN : NamedTextColor.WHITE)
+                            .append(
+                                    Component.text(nameResolver.apply(member.user()))
+                                            .hoverEvent(HoverEvent.showText(Component.text(isOwner ? "Owner" : "Member")))
+                            );
+                }).toList()
+        );
+    }
+
     private static int bankSend(CommandContext<CommandSourceStack> context, isBankMember result, int amount, String target) throws CommandSyntaxException {
         var response = economy().bankWithdraw(result.account, amount);
-        if (!response.transactionSuccess()) {
+        if (!response.transactionSuccess() || response.amount <= 0) {
             throw createCommandException(getMessages().errorBankingSend, tagResolver("value", formatCurrency(amount)), tagResolver("bank_from", Component.text(result.account)), tagResolver("bank_to", Component.text(target)));
         }
         response = economy().bankDeposit(target, response.amount);
-        if (!response.transactionSuccess()) {
+        if (!response.transactionSuccess() || response.amount <= 0) {
             throw createCommandException(getMessages().errorBankingSend, tagResolver("value", formatCurrency(amount)), tagResolver("bank_from", Component.text(result.account)), tagResolver("bank_to", Component.text(target)));
         }
         context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingSend, tagResolver("value", formatCurrency(amount)), tagResolver("bank_from", Component.text(result.account)), tagResolver("bank_to", Component.text(target))));

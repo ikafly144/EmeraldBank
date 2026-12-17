@@ -163,13 +163,13 @@ class BankListAuthorizationTest {
         Player admin = stubPlayer(CHARLIE_UUID, Set.of("emeraldbank.admin"));
         CommandSender console = stubConsole();
 
-        assertEquals(List.of("alice_bank", "shared_bank"), BankAccountArgumentType.getSuggestedBanks(alice, "", enabledEconomy));
-        assertEquals(List.of("alice_bank"), BankAccountArgumentType.getSuggestedBanks(alice, "alice", enabledEconomy));
-        assertEquals(List.of(), BankAccountArgumentType.getSuggestedBanks(alice, "bob", enabledEconomy));
-        assertEquals(ALL_BANKS, BankAccountArgumentType.getSuggestedBanks(bypass, "", enabledEconomy));
-        assertEquals(ALL_BANKS, BankAccountArgumentType.getSuggestedBanks(admin, "", enabledEconomy));
-        assertEquals(ALL_BANKS, BankAccountArgumentType.getSuggestedBanks(console, "", enabledEconomy));
-        assertEquals(List.of(), BankAccountArgumentType.getSuggestedBanks(console, "", disabledEconomy));
+        assertEquals(List.of("alice_bank", "shared_bank"), BankAccountArgumentType.getSuggestedBanks(alice, "", enabledEconomy, database));
+        assertEquals(List.of("alice_bank"), BankAccountArgumentType.getSuggestedBanks(alice, "alice", enabledEconomy, database));
+        assertEquals(List.of(), BankAccountArgumentType.getSuggestedBanks(alice, "bob", enabledEconomy, database));
+        assertEquals(ALL_BANKS, BankAccountArgumentType.getSuggestedBanks(bypass, "", enabledEconomy, database));
+        assertEquals(ALL_BANKS, BankAccountArgumentType.getSuggestedBanks(admin, "", enabledEconomy, database));
+        assertEquals(ALL_BANKS, BankAccountArgumentType.getSuggestedBanks(console, "", enabledEconomy, database));
+        assertEquals(List.of(), BankAccountArgumentType.getSuggestedBanks(console, "", disabledEconomy, database));
     }
 
     private static CommandSyntaxException disabledError() {
