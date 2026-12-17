@@ -10,10 +10,9 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 import net.sabafly.emeraldbank.EmeraldBank;
-import net.sabafly.emeraldbank.bank.Bank;
 import net.sabafly.emeraldbank.bank.Economy;
 import net.sabafly.emeraldbank.database.Database;
-import org.bukkit.entity.Player;
+import org.bukkit.command.CommandSender;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -49,19 +48,17 @@ public class BankAccountArgumentType implements CustomArgumentType<String, Strin
             return builder.buildFuture();
         if (!(context.getSource() instanceof CommandSourceStack source))
             return builder.buildFuture();
-        final String remaining = builder.getRemaining();
-        final List<String> banks;
-        if (!(source.getSender() instanceof Player player) || player.hasPermission("emeraldbank.admin")) {
-            banks = economy.getBanks();
-        } else {
-            banks = databaseSupplier.get().getBanksByMember(player.getUniqueId()).stream()
-                    .map(Bank::name)
-                    .toList();
-        }
-        banks.stream()
-                .filter(bank -> bank.startsWith(remaining))
+        getSuggestedBanks(source.getSender(), builder.getRemaining(), economy, databaseSupplier.get())
                 .forEach(builder::suggest);
         return builder.buildFuture();
+    }
+
+    static List<String> getSuggestedBanks(CommandSender sender, String remaining, Economy economy, Database database) {
+        if (!economy.hasBankSupport())
+            return List.of();
+        return BankCommand.getVisibleBanks(sender, economy, database).stream()
+                .filter(bank -> bank.startsWith(remaining))
+                .toList();
     }
 
     @Override

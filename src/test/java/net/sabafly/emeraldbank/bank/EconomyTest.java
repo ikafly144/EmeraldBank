@@ -324,6 +324,11 @@ class EconomyTest {
         }
 
         @Override
+        public @NotNull List<BankMember> getBankMembers(@NotNull String bank) {
+            return List.of();
+        }
+
+        @Override
         public @NotNull List<User> getOwners(String name) {
             return List.of();
         }
