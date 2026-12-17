@@ -110,6 +110,7 @@ dependencies {
 
     testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testRuntimeOnly("com.mysql:mysql-connector-j:26.10.0")
     testImplementation("org.mockito:mockito-core:5.25.0")
     testImplementation("com.h2database:h2:2.5.252")
     testImplementation("com.github.MilkBowl:VaultAPI:1.7.1") {
