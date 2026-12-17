@@ -2,6 +2,8 @@ package net.sabafly.emeraldbank.commands;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
@@ -24,14 +26,11 @@ public class PayCommand {
                                                 Commands.argument("amount", IntegerArgumentType.integer(1))
                                                         .requires(context -> context.getSender().hasPermission("emeraldbank.pay"))
                                                         .executes(context -> {
-                                                            final String target = context.getArgument("target", String.class);
                                                             if (!(context.getSource().getExecutor() instanceof Player player))
                                                                 throw net.minecraft.commands.CommandSourceStack.ERROR_NOT_PLAYER.create();
-                                                            final OfflinePlayer targetPlayer = Bukkit.getOfflinePlayerIfCached(target);
-                                                            if (targetPlayer == null || !database().existsUser(targetPlayer.getUniqueId()))
-                                                                throw createCommandException(getMessages().errorPlayerNotFound, tagResolver("player", Component.text(target)));
+                                                            final OfflinePlayer target = getTargetPlayer(context);
                                                             final int amount = context.getArgument("amount", Integer.class);
-                                                            return PayUtils.payPlayer(context, amount, player, targetPlayer);
+                                                            return PayUtils.payPlayer(context, amount, player, target);
                                                         })
                                                         .build()
                                         )
@@ -39,19 +38,25 @@ public class PayCommand {
                                                 Commands.literal("all")
                                                         .requires(context -> context.getSender().hasPermission("emeraldbank.pay"))
                                                         .executes(context -> {
-                                                            final String target = context.getArgument("target", String.class);
                                                             if (!(context.getSource().getExecutor() instanceof Player player))
                                                                 throw net.minecraft.commands.CommandSourceStack.ERROR_NOT_PLAYER.create();
-                                                            final OfflinePlayer targetPlayer = Bukkit.getOfflinePlayerIfCached(target);
-                                                            if (targetPlayer == null || !database().existsUser(targetPlayer.getUniqueId()))
-                                                                throw createCommandException(getMessages().errorPlayerNotFound, tagResolver("player", Component.text(target)));
+                                                            final OfflinePlayer target = getTargetPlayer(context);
                                                             final int amount = (int) economy().getBalance(player);
-                                                            return PayUtils.payPlayer(context, amount, player, targetPlayer);
+                                                            return PayUtils.payPlayer(context, amount, player, target);
                                                         })
                                         )
                                         .build()
                         )
                         .build();
+    }
+
+    private static OfflinePlayer getTargetPlayer(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final String target = context.getArgument("target", String.class);
+        final OfflinePlayer offlinePlayer = Bukkit.getOfflinePlayerIfCached(target);
+        if (offlinePlayer == null || !database().existsUser(offlinePlayer.getUniqueId())) {
+            throw createCommandException(getMessages().errorPlayerNotFound, tagResolver("player", Component.text(target)));
+        }
+        return offlinePlayer;
     }
 
 }
