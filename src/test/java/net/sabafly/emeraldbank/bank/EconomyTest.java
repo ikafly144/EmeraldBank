@@ -353,5 +353,110 @@ class EconomyTest {
         @Override
         public void removeOwner(String account, @NotNull UUID uniqueId) {
         }
+
+        @Override
+        public @NotNull List<BankMember> getBankMembers(@NotNull String bank) {
+            return List.of();
+        }
+
+        @Override
+        public boolean createBank(@NotNull String name) {
+            if (banks.containsKey(name)) {
+                return false;
+            }
+            banks.put(name, new Bank(name, 0.0));
+            bankSaveCount++;
+            return true;
+        }
+
+        @Override
+        public boolean withdrawBank(@NotNull String name, double amount) {
+            if (!Double.isFinite(amount) || amount < 0) {
+                return false;
+            }
+            Bank bank = banks.get(name);
+            if (bank == null || bank.balance() < amount) {
+                return false;
+            }
+            banks.put(name, new Bank(name, bank.balance() - amount));
+            bankSaveCount++;
+            return true;
+        }
+
+        @Override
+        public boolean depositBank(@NotNull String name, double amount) {
+            if (!Double.isFinite(amount) || amount < 0) {
+                return false;
+            }
+            Bank bank = banks.get(name);
+            if (bank == null) {
+                return false;
+            }
+            banks.put(name, new Bank(name, bank.balance() + amount));
+            bankSaveCount++;
+            return true;
+        }
+
+        @Override
+        public boolean createUser(@NotNull UUID uuid) {
+            if (users.containsKey(uuid)) {
+                return false;
+            }
+            users.put(uuid, new OfflineTestUser(uuid, 0.0));
+            userSaveCount++;
+            return true;
+        }
+
+        @Override
+        public boolean withdrawUserWallet(@NotNull UUID uuid, double amount) {
+            return withdrawUserWallet(uuid, amount, false);
+        }
+
+        @Override
+        public boolean withdrawUserWallet(@NotNull UUID uuid, double amount, boolean recordOfflineTransaction) {
+            if (!Double.isFinite(amount) || amount < 0) {
+                return false;
+            }
+            User user = users.get(uuid);
+            if (user == null || user.wallet() < amount) {
+                return false;
+            }
+            users.put(uuid, new OfflineTestUser(uuid, user.wallet() - amount));
+            userSaveCount++;
+            return true;
+        }
+
+        @Override
+        public boolean depositUserWallet(@NotNull UUID uuid, double amount) {
+            return depositUserWallet(uuid, amount, false);
+        }
+
+        @Override
+        public boolean depositUserWallet(@NotNull UUID uuid, double amount, boolean recordOfflineTransaction) {
+            if (!Double.isFinite(amount) || amount < 0) {
+                return false;
+            }
+            User user = getUser(uuid);
+            users.put(uuid, new OfflineTestUser(uuid, user.wallet() + amount));
+            userSaveCount++;
+            return true;
+        }
+
+        @Override
+        public void setUserWallet(@NotNull UUID uuid, double amount) {
+            if (!Double.isFinite(amount) || amount < 0) {
+                return;
+            }
+            users.put(uuid, new OfflineTestUser(uuid, amount));
+            userSaveCount++;
+        }
+
+        @Override
+        public void addOfflineTransaction(@NotNull UUID uuid, double delta) {
+        }
+
+        @Override
+        public void clearOfflineTransaction(@NotNull UUID uuid) {
+        }
     }
 }

@@ -103,9 +103,9 @@ public final class EmeraldBank extends JavaPlugin implements Listener {
                     if (user.notifyOfflineTransaction()) {
                         Bukkit.getAsyncScheduler().runNow(this, saveTask -> {
                             try {
-                                database().saveUser(user);
+                                database().clearOfflineTransaction(uuid);
                             } catch (Exception e) {
-                                getSLF4JLogger().error("Failed to save user {} after clearing offline transaction", uuid, e);
+                                getSLF4JLogger().error("Failed to clear offline transaction for user {}", uuid, e);
                             }
                         });
                     }

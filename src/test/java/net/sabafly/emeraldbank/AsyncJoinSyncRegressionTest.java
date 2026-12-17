@@ -118,12 +118,14 @@ class AsyncJoinSyncRegressionTest {
             asyncTasks.removeFirst().accept(mock(ScheduledTask.class));
             verify(mockDb, times(1)).getUser(uuid);
             verify(mockDb, never()).saveUser(any());
+            verify(mockDb, never()).clearOfflineTransaction(any());
             assertEquals(1, entityTasks.size());
 
             // Execute entity scheduler task
             entityTasks.removeFirst().accept(mock(ScheduledTask.class));
             assertTrue(asyncTasks.isEmpty(), "No async save should be scheduled when offlineTransaction is 0");
             verify(mockDb, never()).saveUser(any());
+            verify(mockDb, never()).clearOfflineTransaction(any());
             verifyNoInteractions(logger);
         }
     }
@@ -184,12 +186,14 @@ class AsyncJoinSyncRegressionTest {
             entityTasks.removeFirst().accept(mock(ScheduledTask.class));
             verify(player, times(1)).sendMessage(any(Component.class));
             assertNull(user.getOfflineTransaction());
-            assertEquals(1, asyncTasks.size(), "Async save should be scheduled after clearing offline transaction");
+            assertEquals(1, asyncTasks.size(), "Async clear should be scheduled after clearing offline transaction");
             verify(mockDb, never()).saveUser(any());
+            verify(mockDb, never()).clearOfflineTransaction(any());
 
             // Async write
             asyncTasks.removeFirst().accept(mock(ScheduledTask.class));
-            verify(mockDb, times(1)).saveUser(user);
+            verify(mockDb, times(1)).clearOfflineTransaction(uuid);
+            verify(mockDb, never()).saveUser(any());
             verifyNoInteractions(logger);
         }
     }

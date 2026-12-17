@@ -4,20 +4,21 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import net.sabafly.emeraldbank.EmeraldBank;
 import net.sabafly.emeraldbank.util.LogUtils;
+import org.jetbrains.annotations.Nullable;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 
 public class H2 extends Base {
     private final HikariConfig config = new HikariConfig();
-    private final String jdbcUrl;
+    private final @Nullable String jdbcUrl;
     private HikariDataSource dataSource;
 
     public H2() {
         this(null);
     }
 
-    public H2(String jdbcUrl) {
+    public H2(@Nullable String jdbcUrl) {
         this.jdbcUrl = jdbcUrl;
     }
 
@@ -36,7 +37,7 @@ public class H2 extends Base {
         if (url == null) {
             //noinspection ResultOfMethodCallIgnored
             EmeraldBank.getInstance().getDataFolder().mkdirs();
-            url = "jdbc:h2:./" + EmeraldBank.getInstance().getDataFolder() + "/data;mode=MySQL";
+            url = "jdbc:h2:./" + EmeraldBank.getInstance().getDataFolder() + "/data;mode=MySQL;LOCK_TIMEOUT=10000";
         }
 
         config.setPoolName("EmeraldBank-H2-Pool");

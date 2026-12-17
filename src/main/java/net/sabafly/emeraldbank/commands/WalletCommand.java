@@ -8,7 +8,6 @@ import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
 import io.papermc.paper.command.brigadier.argument.resolvers.selector.PlayerSelectorArgumentResolver;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
-import net.sabafly.emeraldbank.bank.User;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 
@@ -48,10 +47,10 @@ public class WalletCommand {
                                     int amount = context.getArgument("amount", Integer.class);
                                     if (getCurrencyCount(player, config().getDefaultCurrency()) < amount)
                                         throw createCommandException(getMessages().errorAddWallet, tagResolver("value", formatCurrency(amount)), tagResolver("player", player.name()));
-                                    User user = database().getUser(player.getUniqueId());
                                     amount = removeCurrency(player, config().getDefaultCurrency(), amount);
-                                    user.addWallet(amount);
-                                    database().saveUser(user);
+                                    if (amount > 0) {
+                                        database().depositUserWallet(player.getUniqueId(), amount);
+                                    }
                                     context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().addWallet, tagResolver("value", formatCurrency(amount)), tagResolver("player", player.name())));
                                     return amount;
                                 })
@@ -62,10 +61,10 @@ public class WalletCommand {
                                     if (!(context.getSource().getExecutor() instanceof Player player))
                                         throw net.minecraft.commands.CommandSourceStack.ERROR_NOT_PLAYER.create();
                                     int count = getCurrencyCount(player, config().getDefaultCurrency());
-                                    User user = database().getUser(player.getUniqueId());
                                     count = removeCurrency(player, config().getDefaultCurrency(), count);
-                                    user.addWallet(count);
-                                    database().saveUser(user);
+                                    if (count > 0) {
+                                        database().depositUserWallet(player.getUniqueId(), count);
+                                    }
                                     context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().addWallet, tagResolver("value", formatCurrency(count)), tagResolver("player", player.name())));
                                     return count;
                                 })
@@ -79,15 +78,20 @@ public class WalletCommand {
                                     if (!(context.getSource().getExecutor() instanceof Player player))
                                         throw net.minecraft.commands.CommandSourceStack.ERROR_NOT_PLAYER.create();
                                     int amount = context.getArgument("amount", Integer.class);
-                                    User user = database().getUser(player.getUniqueId());
-                                    if (user.wallet() < amount)
+                                    if (!database().withdrawUserWallet(player.getUniqueId(), amount))
                                         throw createCommandException(getMessages().errorWithdrawWallet, tagResolver("value", formatCurrency(amount)), tagResolver("player", player.name()));
-                                    user.removeWallet(amount);
                                     // 余り
-                                    int remaining = addCurrency(player, config().getDefaultCurrency(), amount);
-                                    user.addWallet(remaining);
+                                    int remaining;
+                                    try {
+                                        remaining = addCurrency(player, config().getDefaultCurrency(), amount);
+                                    } catch (RuntimeException e) {
+                                        database().depositUserWallet(player.getUniqueId(), amount);
+                                        throw e;
+                                    }
+                                    if (remaining > 0) {
+                                        database().depositUserWallet(player.getUniqueId(), remaining);
+                                    }
                                     amount -= remaining;
-                                    database().saveUser(user);
                                     context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().withdrawWallet, tagResolver("value", formatCurrency(amount)), tagResolver("player", player.name())));
                                     return amount;
                                 })

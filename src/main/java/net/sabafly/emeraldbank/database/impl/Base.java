@@ -82,6 +82,14 @@ public abstract class Base implements Database {
         }
     }
 
+    private static @Nullable Double getNullableDouble(ResultSet rs, String column) throws SQLException {
+        return rs.getObject(column) == null ? null : rs.getDouble(column);
+    }
+
+    private void ensureUserExists(Connection connection, @NotNull UUID uuid) throws SQLException {
+        runner.update(connection, "INSERT IGNORE INTO emeraldbank_users (uuid, balance, use_wallet_first, offline_transaction) VALUES (?, 0, FALSE, NULL)", uuid.toString());
+    }
+
     void ensureIndex(Connection connection, String tableName, String indexName, String createIndexSql) throws SQLException {
         if (indexExists(connection, tableName, indexName)) {
             return;
@@ -133,13 +141,21 @@ public abstract class Base implements Database {
     @Override
     public @NotNull User getUser(@NotNull UUID uuid) {
         try (Connection connection = getConnection()) {
+            User user = runner.query(connection, "SELECT * FROM emeraldbank_users WHERE uuid = ?", rs -> {
+                if (!rs.next()) {
+                    return null;
+                }
+                return new User(uuid, rs.getDouble("balance"), rs.getBoolean("use_wallet_first"), getNullableDouble(rs, "offline_transaction"));
+            }, uuid.toString());
+            if (user != null) {
+                return user;
+            }
+            ensureUserExists(connection, uuid);
             return runner.query(connection, "SELECT * FROM emeraldbank_users WHERE uuid = ?", rs -> {
                 if (!rs.next()) {
-                    User user = new User(uuid, 0, false, null);
-                    saveUser(user);
-                    return user;
+                    return new User(uuid, 0, false, null);
                 }
-                return new User(uuid, rs.getDouble("balance"), rs.getBoolean("use_wallet_first"), rs.getDouble("offline_transaction"));
+                return new User(uuid, rs.getDouble("balance"), rs.getBoolean("use_wallet_first"), getNullableDouble(rs, "offline_transaction"));
             }, uuid.toString());
         } catch (Exception e) {
             e.printStackTrace();
@@ -422,6 +438,147 @@ public abstract class Base implements Database {
         // make member owner
         try (Connection connection = getConnection()) {
             runner.update(connection, "UPDATE emeraldbank_bank_members SET is_owner = FALSE WHERE bank = ? AND member = ?", account, uniqueId.toString());
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    @Override
+    public boolean createBank(@NotNull String name) {
+        try (Connection connection = getConnection()) {
+            return runner.update(connection, "INSERT IGNORE INTO emeraldbank_banks (name, balance) VALUES (?, 0)", name) == 1;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    @Override
+    public boolean withdrawBank(@NotNull String name, double amount) {
+        if (amount < 0 || Double.isNaN(amount) || Double.isInfinite(amount)) {
+            return false;
+        }
+        try (Connection connection = getConnection()) {
+            return runner.update(connection, "UPDATE emeraldbank_banks SET balance = balance - ? WHERE name = ? AND balance >= ?",
+                    amount, name, amount) == 1;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    @Override
+    public boolean depositBank(@NotNull String name, double amount) {
+        if (amount < 0 || Double.isNaN(amount) || Double.isInfinite(amount)) {
+            return false;
+        }
+        try (Connection connection = getConnection()) {
+            return runner.update(connection, "UPDATE emeraldbank_banks SET balance = balance + ? WHERE name = ?",
+                    amount, name) == 1;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    @Override
+    public boolean createUser(@NotNull UUID uuid) {
+        try (Connection connection = getConnection()) {
+            return runner.update(connection, "INSERT IGNORE INTO emeraldbank_users (uuid, balance, use_wallet_first, offline_transaction) VALUES (?, 0, FALSE, NULL)",
+                    uuid.toString()) == 1;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    @Override
+    public boolean withdrawUserWallet(@NotNull UUID uuid, double amount) {
+        return withdrawUserWallet(uuid, amount, false);
+    }
+
+    @Override
+    public boolean withdrawUserWallet(@NotNull UUID uuid, double amount, boolean recordOfflineTransaction) {
+        if (amount < 0 || Double.isNaN(amount) || Double.isInfinite(amount)) {
+            return false;
+        }
+        try (Connection connection = getConnection()) {
+            if (amount == 0) {
+                ensureUserExists(connection, uuid);
+            }
+            if (recordOfflineTransaction) {
+                return runner.update(connection,
+                        "UPDATE emeraldbank_users SET balance = balance - ?, offline_transaction = COALESCE(offline_transaction, 0) - ? WHERE uuid = ? AND balance >= ?",
+                        amount, amount, uuid.toString(), amount) == 1;
+            }
+            return runner.update(connection,
+                    "UPDATE emeraldbank_users SET balance = balance - ? WHERE uuid = ? AND balance >= ?",
+                    amount, uuid.toString(), amount) == 1;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    @Override
+    public boolean depositUserWallet(@NotNull UUID uuid, double amount) {
+        return depositUserWallet(uuid, amount, false);
+    }
+
+    @Override
+    public boolean depositUserWallet(@NotNull UUID uuid, double amount, boolean recordOfflineTransaction) {
+        if (amount < 0 || Double.isNaN(amount) || Double.isInfinite(amount)) {
+            return false;
+        }
+        try (Connection connection = getConnection()) {
+            ensureUserExists(connection, uuid);
+            if (recordOfflineTransaction) {
+                return runner.update(connection,
+                        "UPDATE emeraldbank_users SET balance = balance + ?, offline_transaction = COALESCE(offline_transaction, 0) + ? WHERE uuid = ?",
+                        amount, amount, uuid.toString()) == 1;
+            }
+            return runner.update(connection,
+                    "UPDATE emeraldbank_users SET balance = balance + ? WHERE uuid = ?",
+                    amount, uuid.toString()) == 1;
+        } catch (Exception e) {
+            e.printStackTrace();
+            return false;
+        }
+    }
+
+    @Override
+    public void setUserWallet(@NotNull UUID uuid, double amount) {
+        if (amount < 0 || Double.isNaN(amount) || Double.isInfinite(amount)) {
+            return;
+        }
+        try (Connection connection = getConnection()) {
+            ensureUserExists(connection, uuid);
+            runner.update(connection, "UPDATE emeraldbank_users SET balance = ? WHERE uuid = ?",
+                    amount, uuid.toString());
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    @Override
+    public void addOfflineTransaction(@NotNull UUID uuid, double delta) {
+        if (delta == 0 || Double.isNaN(delta) || Double.isInfinite(delta)) {
+            return;
+        }
+        try (Connection connection = getConnection()) {
+            ensureUserExists(connection, uuid);
+            runner.update(connection, "UPDATE emeraldbank_users SET offline_transaction = COALESCE(offline_transaction, 0) + ? WHERE uuid = ?",
+                    delta, uuid.toString());
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    @Override
+    public void clearOfflineTransaction(@NotNull UUID uuid) {
+        try (Connection connection = getConnection()) {
+            runner.update(connection, "UPDATE emeraldbank_users SET offline_transaction = NULL WHERE uuid = ?",
+                    uuid.toString());
         } catch (Exception e) {
             e.printStackTrace();
         }
