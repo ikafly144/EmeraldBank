@@ -10,8 +10,8 @@ plugins {
     id("io.papermc.paperweight.userdev") version "2.0.0-beta.24"
     id("xyz.jpenilla.run-paper") version "3.1.0"
     id("com.gradleup.shadow") version "9.6.1"
-    id("com.modrinth.minotaur") version "2.+"
-    id("io.papermc.hangar-publish-plugin") version "0.+"
+    id("com.modrinth.minotaur") version "2.10.0"
+    id("io.papermc.hangar-publish-plugin") version "0.1.4"
 }
 
 val projectGroup = project.findProperty("projectGroup") as String
