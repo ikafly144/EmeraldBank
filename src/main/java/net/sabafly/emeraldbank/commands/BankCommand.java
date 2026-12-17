@@ -142,19 +142,7 @@ public class BankCommand {
                                                                         .then(
                                                                                 Commands.argument("player", ArgumentTypes.player())
                                                                                         .requires(context -> context.getSender().hasPermission("emeraldbank.banking.account.remove"))
-                                                                                        .executes(context -> {
-                                                                                            final isBankOwner result = getIsBankOwner(context);
-                                                                                            final Player target = context.getArgument("player", PlayerSelectorArgumentResolver.class).resolve(context.getSource()).getFirst();
-                                                                                            if (economy().isBankOwner(result.account, target).transactionSuccess())
-                                                                                                throw createCommandException(getMessages().errorBankingRemoveOwner, tagResolver("player", target.name()), tagResolver("bank", Component.text(result.account)));
-                                                                                            if (!economy().isBankMember(result.account, result.account).transactionSuccess())
-                                                                                                throw createCommandException(getMessages().errorBankingNotMember, tagResolver("player", target.name()), tagResolver("bank", Component.text(result.account)));
-                                                                                            if (database().getMembers(result.account).size() == 1)
-                                                                                                throw createCommandException(getMessages().errorBankingRemoveLastMember, tagResolver("player", target.name()), tagResolver("bank", Component.text(result.account)));
-                                                                                            database().removeMember(result.account, target.getUniqueId());
-                                                                                            context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingRemoveMember, tagResolver("player", target.name()), tagResolver("bank", Component.text(result.account))));
-                                                                                            return Command.SINGLE_SUCCESS;
-                                                                                        })
+                                                                                        .executes(BankCommand::removeBankMember)
                                                                                         .build()
                                                                         )
                                                                         .build()
@@ -400,6 +388,20 @@ public class BankCommand {
     }
 
 
+
+    static int removeBankMember(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        final isBankOwner result = getIsBankOwner(context);
+        final Player target = context.getArgument("player", PlayerSelectorArgumentResolver.class).resolve(context.getSource()).getFirst();
+        if (economy().isBankOwner(result.account, target).transactionSuccess())
+            throw createCommandException(getMessages().errorBankingRemoveOwner, tagResolver("player", target.name()), tagResolver("bank", Component.text(result.account)));
+        if (!economy().isBankMember(result.account, target).transactionSuccess())
+            throw createCommandException(getMessages().errorBankingNotMember, tagResolver("player", target.name()), tagResolver("bank", Component.text(result.account)));
+        if (database().getMembers(result.account).size() == 1)
+            throw createCommandException(getMessages().errorBankingRemoveLastMember, tagResolver("player", target.name()), tagResolver("bank", Component.text(result.account)));
+        database().removeMember(result.account, target.getUniqueId());
+        context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingRemoveMember, tagResolver("player", target.name()), tagResolver("bank", Component.text(result.account))));
+        return Command.SINGLE_SUCCESS;
+    }
 
     static Component formatBankMembers(List<Database.BankMember> members) {
         return formatBankMembers(members, User::getName);
