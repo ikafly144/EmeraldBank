@@ -108,7 +108,7 @@ dependencies {
     annotationProcessor("org.projectlombok:lombok:1.18.48")
     paperweight.paperDevBundle(property("paperVersion") as String)
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.14.5")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation("org.mockito:mockito-core:5.25.0")
     testImplementation("com.h2database:h2:2.5.252")
