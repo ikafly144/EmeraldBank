@@ -15,6 +15,8 @@ import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.milkbowl.vault.economy.EconomyResponse;
+import net.sabafly.emeraldbank.bank.User;
+import net.sabafly.emeraldbank.database.Database;
 import net.sabafly.emeraldbank.util.PayUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -22,6 +24,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import static net.kyori.adventure.text.minimessage.MiniMessage.miniMessage;
 import static net.sabafly.emeraldbank.EmeraldBank.*;
@@ -165,16 +168,12 @@ public class BankCommand {
                                                                         .requires(context -> context.getSender().hasPermission("emeraldbank.banking.account.list"))
                                                                         .executes(context -> {
                                                                             final String account = context.getArgument("account", String.class);
-                                                                            final var members = database().getMembers(account);
-                                                                            context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingMembers, tagResolver("bank", Component.text(account)), tagResolver("members", Component.join(JoinConfiguration.separators(Component.text(", "), Component.empty()), members.stream().map(m -> {
-                                                                                final boolean isOwner = economy().isBankOwner(account, Bukkit.getOfflinePlayer(m.getUuid())).transactionSuccess();
-                                                                                return Component.empty()
-                                                                                        .color(isOwner ? NamedTextColor.GREEN : NamedTextColor.WHITE)
-                                                                                        .append(
-                                                                                                Component.text(m.getName())
-                                                                                                        .hoverEvent(HoverEvent.showText(Component.text(isOwner ? "Owner" : "Member")))
-                                                                                        );
-                                                                            }).toList()))));
+                                                                            final var members = database().getBankMembers(account);
+                                                                            context.getSource().getSender().sendMessage(miniMessage().deserialize(
+                                                                                    getMessages().bankingMembers,
+                                                                                    tagResolver("bank", Component.text(account)),
+                                                                                    tagResolver("members", formatBankMembers(members))
+                                                                            ));
                                                                             return Command.SINGLE_SUCCESS;
                                                                         })
                                                                         .build()
@@ -394,6 +393,25 @@ public class BankCommand {
     }
 
 
+
+    static Component formatBankMembers(List<Database.BankMember> members) {
+        return formatBankMembers(members, User::getName);
+    }
+
+    static Component formatBankMembers(List<Database.BankMember> members, Function<User, String> nameResolver) {
+        return Component.join(
+                JoinConfiguration.separators(Component.text(", "), Component.empty()),
+                members.stream().map(member -> {
+                    final boolean isOwner = member.isOwner();
+                    return Component.empty()
+                            .color(isOwner ? NamedTextColor.GREEN : NamedTextColor.WHITE)
+                            .append(
+                                    Component.text(nameResolver.apply(member.user()))
+                                            .hoverEvent(HoverEvent.showText(Component.text(isOwner ? "Owner" : "Member")))
+                            );
+                }).toList()
+        );
+    }
 
     private static int bankSend(CommandContext<CommandSourceStack> context, isBankMember result, int amount, String target) throws CommandSyntaxException {
         var response = economy().bankWithdraw(result.account, amount);

@@ -9,18 +9,34 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
+import net.sabafly.emeraldbank.EmeraldBank;
+import net.sabafly.emeraldbank.bank.Bank;
+import net.sabafly.emeraldbank.bank.Economy;
+import net.sabafly.emeraldbank.database.Database;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
-
-import static net.sabafly.emeraldbank.EmeraldBank.economy;
+import java.util.function.Supplier;
 
 public class BankAccountArgumentType implements CustomArgumentType<String, String> {
+    private final Supplier<Economy> economySupplier;
+    private final Supplier<Database> databaseSupplier;
+
+    public BankAccountArgumentType() {
+        this(EmeraldBank::economy, EmeraldBank::database);
+    }
+
+    BankAccountArgumentType(@NotNull Supplier<Economy> economySupplier, @NotNull Supplier<Database> databaseSupplier) {
+        this.economySupplier = economySupplier;
+        this.databaseSupplier = databaseSupplier;
+    }
+
     @Override
     public @NotNull String parse(@NotNull StringReader reader) throws CommandSyntaxException {
         String account = reader.readUnquotedString();
-        if (!economy().getBanks().contains(account)) {
+        if (!economySupplier.get().getBanks().contains(account)) {
             throw CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand().createWithContext(reader);
         }
         return account;
@@ -28,22 +44,23 @@ public class BankAccountArgumentType implements CustomArgumentType<String, Strin
 
     @Override
     public <S> @NotNull CompletableFuture<Suggestions> listSuggestions(final @NotNull CommandContext<S> context, final @NotNull SuggestionsBuilder builder) {
-        if (!economy().hasBankSupport())
+        Economy economy = economySupplier.get();
+        if (!economy.hasBankSupport())
             return builder.buildFuture();
         if (!(context.getSource() instanceof CommandSourceStack source))
             return builder.buildFuture();
-        if (!(source.getSender() instanceof Player player)) {
-            economy().getBanks().stream()
-                    .filter(bank -> bank.startsWith(builder.getRemaining()))
-                    .toList()
-                    .forEach(builder::suggest);
+        final String remaining = builder.getRemaining();
+        final List<String> banks;
+        if (!(source.getSender() instanceof Player player) || player.hasPermission("emeraldbank.admin")) {
+            banks = economy.getBanks();
         } else {
-            economy().getBanks().stream()
-                .filter(bank -> bank.startsWith(builder.getRemaining()))
-                    .filter(bank -> economy().isBankMember(bank, player).transactionSuccess() || player.hasPermission("emeraldbank.admin"))
-                    .toList()
-                    .forEach(builder::suggest);
+            banks = databaseSupplier.get().getBanksByMember(player.getUniqueId()).stream()
+                    .map(Bank::name)
+                    .toList();
         }
+        banks.stream()
+                .filter(bank -> bank.startsWith(remaining))
+                .forEach(builder::suggest);
         return builder.buildFuture();
     }
 
