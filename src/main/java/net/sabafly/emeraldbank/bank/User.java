@@ -55,7 +55,7 @@ public class User {
      * @return true if the transaction was successful
      */
     public boolean withdraw(final double count) {
-        if (count <= 0) {
+        if (!Double.isFinite(count) || count <= 0) {
             return false;
         }
         if (balance() < Math.ceil(count)) {
@@ -97,11 +97,18 @@ public class User {
         return success;
     }
 
+    Settings.DefaultDestination defaultDestination() {
+        return config().defaultDestination;
+    }
+
     public void deposit(double count) {
+        if (!Double.isFinite(count) || count <= 0 || !Double.isFinite(wallet + count)) {
+            return;
+        }
         if (isOffline()) {
             this.offlineTransaction = (this.offlineTransaction == null ? 0.0 : this.offlineTransaction) + count;
         }
-        if (config().defaultDestination == Settings.DefaultDestination.WALLET) {
+        if (defaultDestination() == Settings.DefaultDestination.WALLET) {
             wallet += count;
             return;
         }
