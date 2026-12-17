@@ -36,11 +36,14 @@ public class User {
         this.offlineTransaction = offlineTransaction;
     }
 
-    public void notifyOfflineTransaction() {
-        if (offlineTransaction != null && offlineTransaction != 0.0) {
-            player().ifPresent(player -> player.sendMessage(miniMessage().deserialize(config().messages.offlineTransaction, tagResolver("value", Component.text(Math.abs(offlineTransaction))))));
+    public boolean notifyOfflineTransaction() {
+        boolean cleared = offlineTransaction != null && offlineTransaction != 0.0;
+        if (cleared) {
+            double amount = offlineTransaction;
+            player().ifPresent(player -> player.sendMessage(miniMessage().deserialize(config().messages.offlineTransaction, tagResolver("value", Component.text(Math.abs(amount))))));
         }
         offlineTransaction = null;
+        return cleared;
     }
 
     public Optional<Player> player() {
