@@ -84,25 +84,36 @@ public final class EmeraldBank extends JavaPlugin implements Listener {
     @EventHandler(ignoreCancelled = true, priority = EventPriority.LOWEST)
     public void onPlayerJoin(PlayerJoinEvent event) {
         var player = event.getPlayer();
-        database().getUser(player.getUniqueId());
-        Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
-            var p = player.getPlayer();
-            if (p == null) return; // Player might have left the server before the task runs
-            if (newVersion != null && config().notifyNewVersion && p.hasPermission("emeraldbank.admin")) {
-                if (newVersion.isStable()) {
-                    p.sendMessage(miniMessage().deserialize("<green>[EmeraldBank] A new version is available: <version>",
-                            TagResolver.builder().tag("version", Tag.inserting(Component.text(newVersion.getValue()))).build()));
-                } else {
-                    p.sendMessage(miniMessage().deserialize("<yellow>[EmeraldBank] A new development version is available: <version>",
-                            TagResolver.builder().tag("version", Tag.inserting(Component.text(newVersion.getValue()))).build()));
-                }
+        var uuid = player.getUniqueId();
+        Bukkit.getAsyncScheduler().runNow(this, task -> {
+            try {
+                User user = database().getUser(uuid);
+                player.getScheduler().run(this, entityTask -> {
+                    if (!player.isOnline()) return;
+                    Semver latestVersion = newVersion;
+                    if (latestVersion != null && config().notifyNewVersion && player.hasPermission("emeraldbank.admin")) {
+                        if (latestVersion.isStable()) {
+                            player.sendMessage(miniMessage().deserialize("<green>[EmeraldBank] A new version is available: <version>",
+                                    TagResolver.builder().tag("version", Tag.inserting(Component.text(latestVersion.getValue()))).build()));
+                        } else {
+                            player.sendMessage(miniMessage().deserialize("<yellow>[EmeraldBank] A new development version is available: <version>",
+                                    TagResolver.builder().tag("version", Tag.inserting(Component.text(latestVersion.getValue()))).build()));
+                        }
+                    }
+                    if (user.notifyOfflineTransaction()) {
+                        Bukkit.getAsyncScheduler().runNow(this, saveTask -> {
+                            try {
+                                database().clearOfflineTransaction(uuid);
+                            } catch (Exception e) {
+                                getSLF4JLogger().error("Failed to clear offline transaction for user {}", uuid, e);
+                            }
+                        });
+                    }
+                }, null);
+            } catch (Exception e) {
+                getSLF4JLogger().error("Failed to load user {} on player join", uuid, e);
             }
-            User user = database().getUser(player.getUniqueId());
-            if (user.player().isPresent()) {
-                user.notifyOfflineTransaction();
-                database().clearOfflineTransaction(player.getUniqueId());
-            }
-        }, 1);
+        });
     }
 
     @Override
@@ -196,7 +207,7 @@ public final class EmeraldBank extends JavaPlugin implements Listener {
         }
     }
 
-    private @Nullable Semver newVersion = null;
+    private volatile @Nullable Semver newVersion = null;
 
     private void updateCheck() {
         if (!config().notifyNewVersion) return;

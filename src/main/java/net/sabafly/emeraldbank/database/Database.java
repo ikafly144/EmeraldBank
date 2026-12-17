@@ -41,7 +41,12 @@ public interface Database {
 
     @NotNull List<User> getMembers(@NotNull String bank);
 
+    @NotNull List<BankMember> getBankMembers(@NotNull String bank);
+
     @NotNull List<User> getOwners(String name);
+
+    record BankMember(@NotNull User user, boolean isOwner) {
+    }
 
     void addMember(@NotNull String bank, @NotNull UUID member);
 

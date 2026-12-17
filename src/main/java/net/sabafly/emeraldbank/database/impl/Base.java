@@ -271,6 +271,33 @@ public abstract class Base implements Database {
     }
 
     @Override
+    public @NotNull List<BankMember> getBankMembers(@NotNull String bank) {
+        try (Connection connection = getConnection()) {
+            return runner.query(connection, """
+                    SELECT u.uuid, u.balance, u.use_wallet_first, u.offline_transaction, m.is_owner
+                    FROM emeraldbank_users u
+                    INNER JOIN emeraldbank_bank_members m ON u.uuid = m.member
+                    WHERE m.bank = ?
+                    """, rs -> {
+                List<BankMember> members = new ArrayList<>();
+                while (rs.next()) {
+                    User user = new User(
+                            UUID.fromString(rs.getString("uuid")),
+                            rs.getDouble("balance"),
+                            rs.getBoolean("use_wallet_first"),
+                            rs.getDouble("offline_transaction")
+                    );
+                    members.add(new BankMember(user, rs.getBoolean("is_owner")));
+                }
+                return members;
+            }, bank);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        throw new IllegalStateException("Failed to get bank members");
+    }
+
+    @Override
     public void addMember(@NotNull String bank, @NotNull UUID member) {
         getUser(member);
         try (Connection connection = getConnection()) {
