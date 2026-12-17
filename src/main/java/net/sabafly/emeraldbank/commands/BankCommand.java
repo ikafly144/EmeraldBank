@@ -15,8 +15,12 @@ import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.milkbowl.vault.economy.EconomyResponse;
+import net.sabafly.emeraldbank.bank.Bank;
+import net.sabafly.emeraldbank.bank.Economy;
+import net.sabafly.emeraldbank.database.Database;
 import net.sabafly.emeraldbank.util.PayUtils;
 import org.bukkit.Bukkit;
+import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
@@ -156,7 +160,7 @@ public class BankCommand {
                                                 Commands.literal("list")
                                                         .requires(context -> context.getSender().hasPermission("emeraldbank.banking.account.list"))
                                                         .executes(context -> {
-                                                            final List<String> banks = economy().getBanks();
+                                                            final List<String> banks = getVisibleBanks(context.getSource().getSender(), economy(), database());
                                                             context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingList, tagResolver("banks", Component.text(String.join(", ", banks)))));
                                                             return Command.SINGLE_SUCCESS;
                                                         })
@@ -164,10 +168,10 @@ public class BankCommand {
                                                                 Commands.argument("account", new BankAccountArgumentType())
                                                                         .requires(context -> context.getSender().hasPermission("emeraldbank.banking.account.list"))
                                                                         .executes(context -> {
-                                                                            final String account = context.getArgument("account", String.class);
-                                                                            final var members = database().getMembers(account);
-                                                                            context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingMembers, tagResolver("bank", Component.text(account)), tagResolver("members", Component.join(JoinConfiguration.separators(Component.text(", "), Component.empty()), members.stream().map(m -> {
-                                                                                final boolean isOwner = economy().isBankOwner(account, Bukkit.getOfflinePlayer(m.getUuid())).transactionSuccess();
+                                                                            final isBankMember result = getIsBankMember(context);
+                                                                            final var members = database().getMembers(result.account());
+                                                                            context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingMembers, tagResolver("bank", Component.text(result.account())), tagResolver("members", Component.join(JoinConfiguration.separators(Component.text(", "), Component.empty()), members.stream().map(m -> {
+                                                                                final boolean isOwner = economy().isBankOwner(result.account(), Bukkit.getOfflinePlayer(m.getUuid())).transactionSuccess();
                                                                                 return Component.empty()
                                                                                         .color(isOwner ? NamedTextColor.GREEN : NamedTextColor.WHITE)
                                                                                         .append(
@@ -449,17 +453,63 @@ public class BankCommand {
     private record isBankOwner(String account) {
     }
 
+    static boolean hasBankMemberBypass(CommandSender sender) {
+        return sender.hasPermission("emeraldbank.bypass.member") || sender.hasPermission("emeraldbank.admin");
+    }
+
+    static List<String> getVisibleBanks(CommandSender sender, Economy economy, Database database) {
+        if (sender instanceof Player player && !hasBankMemberBypass(player)) {
+            return database.getBanksByMember(player.getUniqueId()).stream()
+                    .map(Bank::name)
+                    .toList();
+        }
+        return economy.getBanks();
+    }
+
+    static boolean canAccessBankAsMember(CommandSender sender, String account, Economy economy) {
+        if (sender instanceof Player player && !hasBankMemberBypass(player)) {
+            return economy.isBankMember(account, player).transactionSuccess();
+        }
+        return true;
+    }
+
     private static @NotNull isBankMember getIsBankMember(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         final String account = context.getArgument("account", String.class);
-        if (!economy().hasBankSupport())
-            throw createCommandException(getMessages().errorBankingDisabled);
-        if (context.getSource().getSender() instanceof Player player && !(context.getSource().getSender().hasPermission("emeraldbank.bypass.member")) && !economy().isBankMember(account, player).transactionSuccess()) {
-            throw createCommandException(getMessages().errorBankingNotMember, tagResolver("bank", Component.text(account)), tagResolver("player", player.name()));
+        return getIsBankMember(
+                context.getSource().getSender(),
+                account,
+                economy(),
+                () -> createCommandException(getMessages().errorBankingDisabled),
+                (bank, player) -> createCommandException(getMessages().errorBankingNotMember, tagResolver("bank", Component.text(bank)), tagResolver("player", player.name()))
+        );
+    }
+
+    static @NotNull isBankMember getIsBankMember(
+            CommandSender sender,
+            String account,
+            Economy economy,
+            CommandExceptionSupplier disabledException,
+            NotMemberExceptionSupplier notMemberException
+    ) throws CommandSyntaxException {
+        if (!economy.hasBankSupport())
+            throw disabledException.get();
+        if (sender instanceof Player player && !canAccessBankAsMember(player, account, economy)) {
+            throw notMemberException.get(account, player);
         }
         return new isBankMember(account);
     }
 
-    private record isBankMember(String account) {
+    @FunctionalInterface
+    interface CommandExceptionSupplier {
+        CommandSyntaxException get();
+    }
+
+    @FunctionalInterface
+    interface NotMemberExceptionSupplier {
+        CommandSyntaxException get(String account, Player player);
+    }
+
+    record isBankMember(String account) {
     }
 
     static void sendReceivedMessage(Player player, int amount,String destBank , String srcBank) {

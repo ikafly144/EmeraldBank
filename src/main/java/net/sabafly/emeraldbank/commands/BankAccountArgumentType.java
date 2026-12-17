@@ -9,9 +9,11 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
-import org.bukkit.entity.Player;
+import net.sabafly.emeraldbank.bank.Economy;
+import org.bukkit.command.CommandSender;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import static net.sabafly.emeraldbank.EmeraldBank.economy;
@@ -28,23 +30,20 @@ public class BankAccountArgumentType implements CustomArgumentType<String, Strin
 
     @Override
     public <S> @NotNull CompletableFuture<Suggestions> listSuggestions(final @NotNull CommandContext<S> context, final @NotNull SuggestionsBuilder builder) {
-        if (!economy().hasBankSupport())
-            return builder.buildFuture();
         if (!(context.getSource() instanceof CommandSourceStack source))
             return builder.buildFuture();
-        if (!(source.getSender() instanceof Player player)) {
-            economy().getBanks().stream()
-                    .filter(bank -> bank.startsWith(builder.getRemaining()))
-                    .toList()
-                    .forEach(builder::suggest);
-        } else {
-            economy().getBanks().stream()
-                .filter(bank -> bank.startsWith(builder.getRemaining()))
-                    .filter(bank -> economy().isBankMember(bank, player).transactionSuccess() || player.hasPermission("emeraldbank.admin"))
-                    .toList()
-                    .forEach(builder::suggest);
-        }
+        getSuggestedBanks(source.getSender(), builder.getRemaining(), economy())
+                .forEach(builder::suggest);
         return builder.buildFuture();
+    }
+
+    static List<String> getSuggestedBanks(CommandSender sender, String remaining, Economy economy) {
+        if (!economy.hasBankSupport())
+            return List.of();
+        return economy.getBanks().stream()
+                .filter(bank -> bank.startsWith(remaining))
+                .filter(bank -> BankCommand.canAccessBankAsMember(sender, bank, economy))
+                .toList();
     }
 
     @Override
