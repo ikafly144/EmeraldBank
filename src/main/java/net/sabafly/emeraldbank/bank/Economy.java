@@ -3,17 +3,46 @@ package net.sabafly.emeraldbank.bank;
 import net.kyori.adventure.text.Component;
 import net.milkbowl.vault.economy.EconomyResponse;
 import net.sabafly.emeraldbank.EmeraldBank;
+import net.sabafly.emeraldbank.configuration.Settings;
+import net.sabafly.emeraldbank.database.Database;
+import net.sabafly.emeraldbank.external.OpenInvAccess;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Player;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 import static net.kyori.adventure.text.minimessage.MiniMessage.miniMessage;
 import static net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText;
-import static net.sabafly.emeraldbank.EmeraldBank.config;
-import static net.sabafly.emeraldbank.EmeraldBank.database;
 import static net.sabafly.emeraldbank.util.EmeraldUtils.tagResolver;
+import static net.sabafly.emeraldbank.util.PlayerInventoryUtils.*;
 
 public class Economy extends VaultEconomy {
+
+    private final Supplier<Database> databaseSupplier;
+    private final Supplier<Settings> settingsSupplier;
+    private final Function<OfflinePlayer, Optional<Player>> playerLookup;
+
+    public Economy() {
+        this(EmeraldBank::database, EmeraldBank::config, player -> Optional.ofNullable(OpenInvAccess.getOpenInvPlayer(player)));
+    }
+
+    public Economy(Supplier<Database> databaseSupplier, Supplier<Settings> settingsSupplier, Function<OfflinePlayer, Optional<Player>> playerLookup) {
+        this.databaseSupplier = databaseSupplier;
+        this.settingsSupplier = settingsSupplier;
+        this.playerLookup = playerLookup;
+    }
+
+    private Database db() {
+        return databaseSupplier.get();
+    }
+
+    private Settings settings() {
+        return settingsSupplier.get();
+    }
 
     private EconomyResponse createResponse(double amount, double balance, boolean success) {
         return new EconomyResponse(
@@ -21,6 +50,16 @@ public class Economy extends VaultEconomy {
                 balance,
                 success ? EconomyResponse.ResponseType.SUCCESS : EconomyResponse.ResponseType.FAILURE,
                 "");
+    }
+
+    private void refundInventoryOrWallet(Player player, UUID uuid, Settings.Currency currency, int amount) {
+        if (amount <= 0) {
+            return;
+        }
+        int remaining = addCurrency(player, currency, amount);
+        if (remaining > 0) {
+            db().depositUserWallet(uuid, remaining);
+        }
     }
 
     @Override
@@ -35,7 +74,7 @@ public class Economy extends VaultEconomy {
 
     @Override
     public boolean hasBankSupport() {
-        return config().banking.enabled;
+        return settings().banking.enabled;
     }
 
     @Override
@@ -46,33 +85,37 @@ public class Economy extends VaultEconomy {
     @Override
     public String format(double amount) {
         return plainText().serialize(
-                miniMessage().deserialize(config().messages.economyFormat, tagResolver("value", Component.text((int) amount)), tagResolver("currency", miniMessage().deserialize((amount == 1 ? currencyNameSingular() : currencyNamePlural()))))
+                miniMessage().deserialize(settings().messages.economyFormat, tagResolver("value", Component.text((int) amount)), tagResolver("currency", miniMessage().deserialize((amount == 1 ? currencyNameSingular() : currencyNamePlural()))))
         );
     }
 
     @Override
     public String currencyNamePlural() {
-        return config().getDefaultCurrency().namePlural;
+        return settings().getDefaultCurrency().namePlural;
     }
 
     @Override
     public String currencyNameSingular() {
-        return config().getDefaultCurrency().name;
+        return settings().getDefaultCurrency().name;
     }
 
     @Override
     public boolean hasAccount(OfflinePlayer player) {
-        return database().existsUser(player.getUniqueId());
+        return db().existsUser(player.getUniqueId());
     }
 
     @Override
     public boolean hasAccount(OfflinePlayer player, String worldName) {
-        return database().existsUser(player.getUniqueId());
+        return db().existsUser(player.getUniqueId());
     }
 
     @Override
     public double getBalance(OfflinePlayer player) {
-        return database().getUser(player.getUniqueId()).balance();
+        User user = db().getUser(player.getUniqueId());
+        int inventoryBalance = playerLookup.apply(player)
+                .map(p -> getCurrencyCount(p, settings().getDefaultCurrency()))
+                .orElse(0);
+        return inventoryBalance + (int) user.wallet();
     }
 
     @Override
@@ -82,7 +125,7 @@ public class Economy extends VaultEconomy {
 
     @Override
     public boolean has(OfflinePlayer player, double amount) {
-        return database().getUser(player.getUniqueId()).balance() >= amount;
+        return getBalance(player) >= amount;
     }
 
     @Override
@@ -95,10 +138,116 @@ public class Economy extends VaultEconomy {
         if (amount < 0) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot withdraw negative amount");
         }
-        User user = database().getUser(player.getUniqueId());
-        boolean succeed = user.withdraw(amount);
-        database().saveUser(user);
-        return createResponse(amount, user.balance(), succeed);
+        if (amount == 0) {
+            return createResponse(0, getBalance(player), false);
+        }
+        UUID uuid = player.getUniqueId();
+        Optional<Player> onlineOrOpenInv = playerLookup.apply(player);
+        boolean offline = onlineOrOpenInv.map(p -> !p.isOnline()).orElse(true);
+
+        if (onlineOrOpenInv.isEmpty()) {
+            boolean succeeded = db().withdrawUserWallet(uuid, amount, true);
+            return createResponse(amount, getBalance(player), succeeded);
+        }
+
+        Player p = onlineOrOpenInv.get();
+        Settings.Currency currency = settings().getDefaultCurrency();
+        int required = (int) Math.ceil(amount);
+        User user = db().getUser(uuid);
+
+        boolean succeeded;
+        if (user.isUseWalletFirst()) {
+            if (db().withdrawUserWallet(uuid, amount, offline)) {
+                return createResponse(amount, getBalance(player), true);
+            }
+            int invCount = getCurrencyCount(p, currency);
+            int walletAvailable = (int) Math.floor(user.wallet());
+            if (walletAvailable + invCount < required) {
+                return createResponse(amount, getBalance(player), false);
+            }
+            int walletToDebit = Math.min(walletAvailable, required);
+            if (walletToDebit > 0 && !db().withdrawUserWallet(uuid, walletToDebit)) {
+                if (invCount < required) {
+                    return createResponse(amount, getBalance(player), false);
+                }
+                walletToDebit = 0;
+            }
+            int invNeeded = required - walletToDebit;
+            int removed = invNeeded > 0 ? removeCurrency(p, currency, invNeeded) : 0;
+            if (removed < invNeeded) {
+                if (walletToDebit > 0) {
+                    db().depositUserWallet(uuid, walletToDebit);
+                }
+                refundInventoryOrWallet(p, uuid, currency, removed);
+                succeeded = false;
+            } else {
+                if (removed > invNeeded) {
+                    db().depositUserWallet(uuid, removed - invNeeded);
+                }
+                if (offline) {
+                    db().addOfflineTransaction(uuid, -amount);
+                }
+                succeeded = true;
+            }
+        } else {
+            int invCount = getCurrencyCount(p, currency);
+            if (invCount >= required) {
+                int removed = removeCurrency(p, currency, required);
+                if (removed >= required) {
+                    if (removed > required) {
+                        db().depositUserWallet(uuid, removed - required);
+                    }
+                    if (offline) {
+                        db().addOfflineTransaction(uuid, -amount);
+                    }
+                    succeeded = true;
+                } else {
+                    int walletNeeded = required - removed;
+                    if (db().withdrawUserWallet(uuid, walletNeeded)) {
+                        if (offline) {
+                            db().addOfflineTransaction(uuid, -amount);
+                        }
+                        succeeded = true;
+                    } else {
+                        refundInventoryOrWallet(p, uuid, currency, removed);
+                        succeeded = false;
+                    }
+                }
+            } else {
+                int walletNeeded = required - invCount;
+                if (!db().withdrawUserWallet(uuid, walletNeeded)) {
+                    succeeded = false;
+                } else {
+                    int removed = invCount > 0 ? removeCurrency(p, currency, invCount) : 0;
+                    if (removed > invCount) {
+                        db().depositUserWallet(uuid, removed - invCount);
+                        if (offline) {
+                            db().addOfflineTransaction(uuid, -amount);
+                        }
+                        succeeded = true;
+                    } else if (removed < invCount) {
+                        int shortfall = invCount - removed;
+                        if (db().withdrawUserWallet(uuid, shortfall)) {
+                            if (offline) {
+                                db().addOfflineTransaction(uuid, -amount);
+                            }
+                            succeeded = true;
+                        } else {
+                            db().depositUserWallet(uuid, walletNeeded);
+                            refundInventoryOrWallet(p, uuid, currency, removed);
+                            succeeded = false;
+                        }
+                    } else {
+                        if (offline) {
+                            db().addOfflineTransaction(uuid, -amount);
+                        }
+                        succeeded = true;
+                    }
+                }
+            }
+        }
+
+        return createResponse(amount, getBalance(player), succeeded);
     }
 
     @Override
@@ -111,10 +260,23 @@ public class Economy extends VaultEconomy {
         if (amount < 0) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot deposit negative amount");
         }
-        User user = database().getUser(player.getUniqueId());
-        user.deposit(amount);
-        database().saveUser(user);
-        return createResponse(amount, user.balance(), true);
+        UUID uuid = player.getUniqueId();
+        Optional<Player> onlineOrOpenInv = playerLookup.apply(player);
+        boolean offline = onlineOrOpenInv.map(p -> !p.isOnline()).orElse(true);
+
+        if (onlineOrOpenInv.isEmpty() || settings().defaultDestination == Settings.DefaultDestination.WALLET) {
+            db().depositUserWallet(uuid, amount, offline);
+            return createResponse(amount, getBalance(player), true);
+        }
+
+        int items = addCurrency(onlineOrOpenInv.get(), settings().getDefaultCurrency(), (int) Math.floor(amount));
+        if (items > 0) {
+            db().depositUserWallet(uuid, items);
+        }
+        if (offline) {
+            db().addOfflineTransaction(uuid, amount);
+        }
+        return createResponse(amount, getBalance(player), true);
     }
 
     @Override
@@ -124,27 +286,25 @@ public class Economy extends VaultEconomy {
 
     @Override
     public EconomyResponse createBank(String name, OfflinePlayer player) {
-        if (database().getBank(name).isPresent()) {
+        if (!db().createBank(name)) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank already exists");
         }
-        Bank bank = new Bank(name, 0);
-        database().saveBank(bank);
-        database().addOwner(name, player.getUniqueId());
+        db().addOwner(name, player.getUniqueId());
         return createResponse(0, 0, true);
     }
 
     @Override
     public EconomyResponse deleteBank(String name) {
-        if (database().getBank(name).isEmpty()) {
+        if (db().getBank(name).isEmpty()) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank does not exist");
         }
-        database().deleteBank(name);
+        db().deleteBank(name);
         return createResponse(0, 0, true);
     }
 
     @Override
     public EconomyResponse bankBalance(String name) {
-        return database().getBank(name)
+        return db().getBank(name)
                 .map(bank -> createResponse(bank.balance(), bank.balance(), true))
                 .orElseGet(() -> new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank does not exist"));
     }
@@ -157,50 +317,50 @@ public class Economy extends VaultEconomy {
 
     @Override
     public EconomyResponse bankWithdraw(String name, double amount) {
-        final var bank = database().getBank(name);
+        if (amount < 0) {
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot withdraw negative amount");
+        }
+        boolean succeeded = db().withdrawBank(name, amount);
+        final var bank = db().getBank(name);
         if (bank.isEmpty()) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank does not exist");
         }
-        final var bankAccount = bank.get();
-        amount = bankAccount.withdraw(amount);
-        database().saveBank(bankAccount);
-        return createResponse(amount, bankAccount.balance(), true);
+        if (!succeeded) {
+            return new EconomyResponse(0, bank.get().balance(), EconomyResponse.ResponseType.FAILURE, "Insufficient funds");
+        }
+        return createResponse(amount, bank.get().balance(), true);
     }
 
     @Override
     public EconomyResponse bankDeposit(String name, double amount) {
-        final var bank = database().getBank(name);
-        if (bank.isEmpty()) {
+        if (amount < 0) {
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Cannot deposit negative amount");
+        }
+        if (!db().depositBank(name, amount)) {
             return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "Bank does not exist");
         }
-        final var bankAccount = bank.get();
-        bankAccount.deposit(amount);
-        database().saveBank(bankAccount);
-        return createResponse(amount, bankAccount.balance(), true);
+        double balance = db().getBank(name).map(Bank::balance).orElse(0.0);
+        return createResponse(amount, balance, true);
     }
 
     @Override
     public EconomyResponse isBankOwner(String name, OfflinePlayer player) {
-        return createResponse(-1, -1, database().getOwners(name).stream().anyMatch(owner -> owner.getUuid().equals(player.getUniqueId())));
+        return createResponse(-1, -1, db().getOwners(name).stream().anyMatch(owner -> owner.getUuid().equals(player.getUniqueId())));
     }
 
     @Override
     public EconomyResponse isBankMember(String name, OfflinePlayer player) {
-        return createResponse(-1, -1, database().getMembers(name).stream().anyMatch(member -> member.getUuid().equals(player.getUniqueId())));
+        return createResponse(-1, -1, db().getMembers(name).stream().anyMatch(member -> member.getUuid().equals(player.getUniqueId())));
     }
 
     @Override
     public List<String> getBanks() {
-        return database().getBanks().stream().map(Bank::name).toList();
+        return db().getBanks().stream().map(Bank::name).toList();
     }
 
     @Override
     public boolean createPlayerAccount(OfflinePlayer player) {
-        if (database().existsUser(player.getUniqueId())) {
-            return false;
-        }
-        database().saveUser(new User(player.getUniqueId(), 0, false, null));
-        return true;
+        return db().createUser(player.getUniqueId());
     }
 
     @Override

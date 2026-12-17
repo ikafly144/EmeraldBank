@@ -58,6 +58,9 @@ public class BankCommand {
                                                                             }
                                                                             final EconomyResponse response = economy().createBank(account, player);
                                                                             if (!response.transactionSuccess()) {
+                                                                                if (cost > 0) {
+                                                                                    economy().depositPlayer(player, cost);
+                                                                                }
                                                                                 throw createCommandException(getMessages().errorBankingCreate, tagResolver("bank", Component.text(account)));
                                                                             }
                                                                             player.sendMessage(miniMessage().deserialize(getMessages().bankingCreate, tagResolver("bank", Component.text(account)), tagResolver("cost", formatCurrency(cost))));
@@ -305,6 +308,7 @@ public class BankCommand {
                                                                                 throw createCommandException(getMessages().errorBankingWithdraw, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(result.account)));
                                                                             }
                                                                             if ((context.getSource().getExecutor() instanceof Player player) && !economy().depositPlayer(player, response.amount - cost).transactionSuccess()) {
+                                                                                economy().bankDeposit(result.account(), response.amount);
                                                                                 throw createCommandException(getMessages().errorBankingWithdraw, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(result.account)));
                                                                             }
                                                                             context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingWithdraw, tagResolver("value", formatCurrency(response.amount)), tagResolver("bank", Component.text(result.account)), tagResolver("cost", formatCurrency(cost))));
@@ -396,12 +400,13 @@ public class BankCommand {
 
 
     private static int bankSend(CommandContext<CommandSourceStack> context, isBankMember result, int amount, String target) throws CommandSyntaxException {
-        var response = economy().bankWithdraw(result.account, amount);
-        if (!response.transactionSuccess()) {
+        var withdrawResponse = economy().bankWithdraw(result.account, amount);
+        if (!withdrawResponse.transactionSuccess()) {
             throw createCommandException(getMessages().errorBankingSend, tagResolver("value", formatCurrency(amount)), tagResolver("bank_from", Component.text(result.account)), tagResolver("bank_to", Component.text(target)));
         }
-        response = economy().bankDeposit(target, response.amount);
-        if (!response.transactionSuccess()) {
+        var depositResponse = economy().bankDeposit(target, withdrawResponse.amount);
+        if (!depositResponse.transactionSuccess()) {
+            economy().bankDeposit(result.account, withdrawResponse.amount);
             throw createCommandException(getMessages().errorBankingSend, tagResolver("value", formatCurrency(amount)), tagResolver("bank_from", Component.text(result.account)), tagResolver("bank_to", Component.text(target)));
         }
         context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingSend, tagResolver("value", formatCurrency(amount)), tagResolver("bank_from", Component.text(result.account)), tagResolver("bank_to", Component.text(target))));
@@ -416,12 +421,18 @@ public class BankCommand {
         if (amount <= cost) {
             throw createCommandException(getMessages().errorBankingDepositCost, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(result.account)), tagResolver("cost", formatCurrency(cost)));
         }
+        boolean debited = false;
         if (!context.getSource().getSender().hasPermission("emeraldbank.bypass.deposit")
-            && (context.getSource().getExecutor() instanceof Player player)
-            && !economy().withdrawPlayer(player, amount).transactionSuccess()) {
-            throw createCommandException(getMessages().errorBankingDeposit, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(result.account)));
+            && (context.getSource().getExecutor() instanceof Player player)) {
+            if (!economy().withdrawPlayer(player, amount).transactionSuccess()) {
+                throw createCommandException(getMessages().errorBankingDeposit, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(result.account)));
+            }
+            debited = true;
         }
         if (!economy().bankDeposit(result.account(), amount - cost).transactionSuccess()) {
+            if (debited && context.getSource().getExecutor() instanceof Player player) {
+                economy().depositPlayer(player, amount);
+            }
             throw createCommandException(getMessages().errorBankingDeposit, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(result.account)));
         }
         context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().bankingDeposit, tagResolver("value", formatCurrency(amount)), tagResolver("bank", Component.text(result.account)), tagResolver("cost", formatCurrency(cost))));

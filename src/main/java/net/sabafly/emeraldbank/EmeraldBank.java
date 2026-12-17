@@ -98,9 +98,10 @@ public final class EmeraldBank extends JavaPlugin implements Listener {
                 }
             }
             User user = database().getUser(player.getUniqueId());
-            user.notifyOfflineTransaction();
-            if (user.player().isPresent())
-                database().saveUser(user);
+            if (user.player().isPresent()) {
+                user.notifyOfflineTransaction();
+                database().clearOfflineTransaction(player.getUniqueId());
+            }
         }, 1);
     }
 

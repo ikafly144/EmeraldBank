@@ -38,7 +38,14 @@ public class EmeraldUtils {
     }
 
     public static boolean payPlayer(Player from, OfflinePlayer to, double amount, int cost) {
-        return withdrawPlayer(from, amount) && depositPlayer(to, amount - cost);
+        if (!withdrawPlayer(from, amount)) {
+            return false;
+        }
+        if (!depositPlayer(to, amount - cost)) {
+            depositPlayer(from, amount);
+            return false;
+        }
+        return true;
     }
 
     public static Message serializeBrigadierMessage(String message, TagResolver... resolvers) {

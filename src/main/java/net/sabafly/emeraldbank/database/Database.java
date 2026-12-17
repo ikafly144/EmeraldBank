@@ -54,4 +54,26 @@ public interface Database {
     boolean existsUser(UUID uniqueId);
 
     void removeOwner(String account, @NotNull UUID uniqueId);
+
+    boolean createBank(@NotNull String name);
+
+    boolean withdrawBank(@NotNull String name, double amount);
+
+    boolean depositBank(@NotNull String name, double amount);
+
+    boolean createUser(@NotNull UUID uuid);
+
+    boolean withdrawUserWallet(@NotNull UUID uuid, double amount);
+
+    boolean withdrawUserWallet(@NotNull UUID uuid, double amount, boolean recordOfflineTransaction);
+
+    boolean depositUserWallet(@NotNull UUID uuid, double amount);
+
+    boolean depositUserWallet(@NotNull UUID uuid, double amount, boolean recordOfflineTransaction);
+
+    void setUserWallet(@NotNull UUID uuid, double amount);
+
+    void addOfflineTransaction(@NotNull UUID uuid, double delta);
+
+    void clearOfflineTransaction(@NotNull UUID uuid);
 }

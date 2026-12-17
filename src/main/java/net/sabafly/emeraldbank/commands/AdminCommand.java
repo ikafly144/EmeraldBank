@@ -9,7 +9,6 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
-import net.sabafly.emeraldbank.bank.User;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 
@@ -37,9 +36,7 @@ public class AdminCommand {
                                                 .executes(context -> {
                                                     final var target = getTargetPlayer(context);
                                                     final int amount = getAmount(context);
-                                                    final User user = database().getUser(target.getUniqueId());
-                                                    user.addWallet(amount);
-                                                    database().saveUser(user);
+                                                    database().depositUserWallet(target.getUniqueId(), amount);
                                                     context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().addWallet,
                                                             tagResolver("value", formatCurrency(amount)),
                                                             Placeholder.unparsed("player", Objects.requireNonNull(target.getName()))
@@ -55,15 +52,12 @@ public class AdminCommand {
                                                 .executes(context -> {
                                                     final var target = getTargetPlayer(context);
                                                     final int amount = getAmount(context);
-                                                    final User user = database().getUser(target.getUniqueId());
-                                                    if (user.wallet() < amount) {
+                                                    if (!database().withdrawUserWallet(target.getUniqueId(), amount)) {
                                                         throw createCommandException(getMessages().errorWithdrawWallet,
                                                                 tagResolver("value", formatCurrency(amount)),
                                                                 Placeholder.unparsed("player", Objects.requireNonNull(target.getName()))
                                                         );
                                                     }
-                                                    user.removeWallet(amount);
-                                                    database().saveUser(user);
                                                     context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().withdrawWallet,
                                                             tagResolver("value", formatCurrency(amount)),
                                                             Placeholder.unparsed("player", Objects.requireNonNull(target.getName()))
@@ -79,9 +73,7 @@ public class AdminCommand {
                                                 .executes(context -> {
                                                     final var target = getTargetPlayer(context);
                                                     final int amount = getAmount(context);
-                                                    final User user = database().getUser(target.getUniqueId());
-                                                    user.setWallet(amount);
-                                                    database().saveUser(user);
+                                                    database().setUserWallet(target.getUniqueId(), amount);
                                                     context.getSource().getSender().sendMessage(miniMessage().deserialize(getMessages().wallet,
                                                             Placeholder.unparsed("player", Objects.requireNonNull(target.getName())),
                                                             tagResolver("value", formatCurrency(amount))
