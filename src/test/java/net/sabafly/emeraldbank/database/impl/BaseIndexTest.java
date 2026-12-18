@@ -4,6 +4,7 @@ import net.sabafly.emeraldbank.bank.Bank;
 import net.sabafly.emeraldbank.bank.User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
@@ -170,6 +171,7 @@ class BaseIndexTest {
     }
 
     @Test
+    @Tag("performance")
     void benchmarkIndexedVsUnindexedQueries() throws SQLException {
         int userCount = 10_000;
         int membershipCount = 5_000;
