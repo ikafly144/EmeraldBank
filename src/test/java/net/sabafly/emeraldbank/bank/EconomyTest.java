@@ -360,11 +360,6 @@ class EconomyTest {
         }
 
         @Override
-        public @NotNull List<BankMember> getBankMembers(@NotNull String bank) {
-            return List.of();
-        }
-
-        @Override
         public boolean createBank(@NotNull String name) {
             if (banks.containsKey(name)) {
                 return false;
