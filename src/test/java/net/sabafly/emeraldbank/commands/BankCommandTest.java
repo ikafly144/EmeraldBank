@@ -364,5 +364,115 @@ class BankCommandTest {
                 bankOwners.remove(uniqueId);
             }
         }
+
+        @Override
+        public boolean createBank(@NotNull String name) {
+            if (banks.containsKey(name)) {
+                return false;
+            }
+            saveBank(new Bank(name, 0.0));
+            return true;
+        }
+
+        @Override
+        public boolean withdrawBank(@NotNull String name, double amount) {
+            if (!Double.isFinite(amount) || amount < 0) {
+                return false;
+            }
+            Bank bank = banks.get(name);
+            if (bank == null || bank.balance() < amount) {
+                return false;
+            }
+            banks.put(name, new Bank(name, bank.balance() - amount));
+            return true;
+        }
+
+        @Override
+        public boolean depositBank(@NotNull String name, double amount) {
+            if (!Double.isFinite(amount) || amount < 0) {
+                return false;
+            }
+            Bank bank = banks.get(name);
+            if (bank == null) {
+                return false;
+            }
+            banks.put(name, new Bank(name, bank.balance() + amount));
+            return true;
+        }
+
+        @Override
+        public boolean createUser(@NotNull UUID uuid) {
+            if (users.containsKey(uuid)) {
+                return false;
+            }
+            users.put(uuid, new User(uuid, 0, false, null));
+            return true;
+        }
+
+        @Override
+        public boolean withdrawUserWallet(@NotNull UUID uuid, double amount) {
+            return withdrawUserWallet(uuid, amount, false);
+        }
+
+        @Override
+        public boolean withdrawUserWallet(@NotNull UUID uuid, double amount, boolean recordOfflineTransaction) {
+            if (!Double.isFinite(amount) || amount < 0) {
+                return false;
+            }
+            User user = users.get(uuid);
+            if (user == null || user.wallet() < amount) {
+                return false;
+            }
+            Double offlineTx = recordOfflineTransaction
+                    ? (user.getOfflineTransaction() == null ? 0.0 : user.getOfflineTransaction()) - amount
+                    : user.getOfflineTransaction();
+            users.put(uuid, new User(uuid, user.wallet() - amount, user.isUseWalletFirst(), offlineTx));
+            return true;
+        }
+
+        @Override
+        public boolean depositUserWallet(@NotNull UUID uuid, double amount) {
+            return depositUserWallet(uuid, amount, false);
+        }
+
+        @Override
+        public boolean depositUserWallet(@NotNull UUID uuid, double amount, boolean recordOfflineTransaction) {
+            if (!Double.isFinite(amount) || amount < 0) {
+                return false;
+            }
+            User user = getUser(uuid);
+            Double offlineTx = recordOfflineTransaction
+                    ? (user.getOfflineTransaction() == null ? 0.0 : user.getOfflineTransaction()) + amount
+                    : user.getOfflineTransaction();
+            users.put(uuid, new User(uuid, user.wallet() + amount, user.isUseWalletFirst(), offlineTx));
+            return true;
+        }
+
+        @Override
+        public void setUserWallet(@NotNull UUID uuid, double amount) {
+            if (!Double.isFinite(amount) || amount < 0) {
+                return;
+            }
+            User user = getUser(uuid);
+            users.put(uuid, new User(uuid, amount, user.isUseWalletFirst(), user.getOfflineTransaction()));
+        }
+
+        @Override
+        public void addOfflineTransaction(@NotNull UUID uuid, double delta) {
+            if (!Double.isFinite(delta)) {
+                return;
+            }
+            User user = getUser(uuid);
+            double next = (user.getOfflineTransaction() == null ? 0.0 : user.getOfflineTransaction()) + delta;
+            users.put(uuid, new User(uuid, user.wallet(), user.isUseWalletFirst(), next));
+        }
+
+        @Override
+        public void clearOfflineTransaction(@NotNull UUID uuid) {
+            User user = users.get(uuid);
+            if (user != null) {
+                users.put(uuid, new User(uuid, user.wallet(), user.isUseWalletFirst(), null));
+            }
+        }
     }
 }
