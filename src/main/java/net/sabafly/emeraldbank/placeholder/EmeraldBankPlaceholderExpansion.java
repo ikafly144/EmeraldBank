@@ -2,25 +2,65 @@ package net.sabafly.emeraldbank.placeholder;
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
 import net.sabafly.emeraldbank.EmeraldBank;
+import net.sabafly.emeraldbank.bank.Economy;
 import net.sabafly.emeraldbank.bank.User;
+import net.sabafly.emeraldbank.external.OpenInvAccess;
+import net.sabafly.emeraldbank.util.PlayerInventoryUtils;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.OptionalDouble;
+import java.util.function.Supplier;
+import java.util.function.ToIntFunction;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
-
-import static net.sabafly.emeraldbank.EmeraldBank.database;
-import static net.sabafly.emeraldbank.EmeraldBank.economy;
 
 public class EmeraldBankPlaceholderExpansion extends PlaceholderExpansion {
 
     private final EmeraldBank plugin;
+    private final PlaceholderCache cache;
+    private final Supplier<Economy> economySupplier;
+    private final ToIntFunction<OfflinePlayer> inventoryBalanceLookup;
 
     public EmeraldBankPlaceholderExpansion(EmeraldBank plugin) {
-        this.plugin = plugin;
+        this(
+                plugin,
+                new PlaceholderCache(plugin),
+                EmeraldBank::economy,
+                EmeraldBankPlaceholderExpansion::computeLiveInventoryBalance
+        );
+    }
+
+    public EmeraldBankPlaceholderExpansion(
+            EmeraldBank plugin,
+            PlaceholderCache cache,
+            Supplier<Economy> economySupplier,
+            ToIntFunction<OfflinePlayer> inventoryBalanceLookup
+    ) {
+        this.plugin = Objects.requireNonNull(plugin, "plugin");
+        this.cache = Objects.requireNonNull(cache, "cache");
+        this.economySupplier = Objects.requireNonNull(economySupplier, "economySupplier");
+        this.inventoryBalanceLookup = Objects.requireNonNull(inventoryBalanceLookup, "inventoryBalanceLookup");
+    }
+
+    private static int computeLiveInventoryBalance(OfflinePlayer offlinePlayer) {
+        Player livePlayer = OpenInvAccess.getOpenInvPlayer(offlinePlayer);
+        if (livePlayer == null) {
+            return 0;
+        }
+        return PlayerInventoryUtils.getCurrencyCount(livePlayer, EmeraldBank.config().getDefaultCurrency());
+    }
+
+    private Economy economy() {
+        return economySupplier.get();
+    }
+
+    public void close() {
+        cache.close();
     }
 
     @Override
@@ -76,48 +116,58 @@ public class EmeraldBankPlaceholderExpansion extends PlaceholderExpansion {
                 if (offlinePlayer == null) {
                     return economy().format(0);
                 }
-                return economy().format(economy().getBalance(offlinePlayer));
+                return formatCombinedBalance(offlinePlayer);
             }
             if (params.startsWith("wallet_")) {
                 OfflinePlayer offlinePlayer = plugin.getServer().getOfflinePlayerIfCached(params.substring(7));
                 if (offlinePlayer == null) {
                     return economy().format(0);
                 }
-                return economy().format(database().getUser(offlinePlayer.getUniqueId()).wallet());
+                return economy().format(cache.getWallet(offlinePlayer.getUniqueId()).orElse(0.0));
             }
             if (params.startsWith("top_")) {
                 String[] parts = params.split("_");
                 if (parts.length < 2 || parts.length > 3) return null;
                 int rank = Integer.parseInt(parts[1]);
                 if (rank < 1 || rank > 1000) return null;
-                var user = database().getUserTop(rank);
-                if (user == null) return "";
-                if (parts.length == 2) {
-                    return user.getName();
-                } else if (parts[2].equals("balance")) {
-                    return economy().format(user.balance());
-                } else {
-                    return null;
+                boolean isBalance = parts.length == 3;
+                if (isBalance && !parts[2].equals("balance")) return null;
+
+                PlaceholderCache.LeaderboardSnapshot snapshot = cache.getLeaderboard(rank);
+                if (snapshot == null) {
+                    return isBalance ? economy().format(0) : "";
                 }
+                if (rank > snapshot.users().size()) {
+                    return "";
+                }
+                User user = snapshot.users().get(rank - 1);
+                return isBalance ? economy().format(user.balance()) : user.getName();
             }
             try {
                 if (params.startsWith("bank_balance_")) {
                     String bankName = params.substring(13);
-                    return economy().format(economy().bankBalance(bankName).balance);
+                    PlaceholderCache.BankSnapshot snapshot = cache.getBank(bankName);
+                    return economy().format(snapshot == null ? 0.0 : snapshot.balance());
                 }
                 if (params.startsWith("bank_owner_")) {
                     String bankName = params.substring(11);
-                    List<User> members = database().getOwners(bankName);
-                    return members.isEmpty() ? "" : String.join(", ", members.stream().map(User::getName).toList());
+                    PlaceholderCache.BankSnapshot snapshot = cache.getBank(bankName);
+                    if (snapshot == null || snapshot.owners().isEmpty()) {
+                        return "";
+                    }
+                    return String.join(", ", snapshot.owners().stream().map(User::getName).toList());
                 }
                 if (params.startsWith("bank_members_")) {
                     String bankName = params.substring(13);
-                    List<User> members = database().getMembers(bankName);
-                    return members.isEmpty() ? "" : String.join(", ", members.stream().map(User::getName).toList());
+                    PlaceholderCache.BankSnapshot snapshot = cache.getBank(bankName);
+                    if (snapshot == null || snapshot.members().isEmpty()) {
+                        return "";
+                    }
+                    return String.join(", ", snapshot.members().stream().map(User::getName).toList());
                 }
                 if (params.startsWith("bank_list")) {
-                    List<String> banks = economy().getBanks();
-                    return String.join(", ", banks);
+                    List<String> banks = cache.getBankList();
+                    return banks == null ? "" : String.join(", ", banks);
                 }
 
             } catch (Exception e) {
@@ -127,15 +177,21 @@ public class EmeraldBankPlaceholderExpansion extends PlaceholderExpansion {
                 return null;
             }
             if (params.equals("balance")) {
-                return economy().format(economy().getBalance(player));
+                return formatCombinedBalance(player);
             }
             if (params.equals("wallet")) {
-                return economy().format(database().getUser(player.getUniqueId()).wallet());
+                return economy().format(cache.getWallet(player.getUniqueId()).orElse(0.0));
             }
             return null;
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private String formatCombinedBalance(OfflinePlayer offlinePlayer) {
+        OptionalDouble cachedWallet = cache.getWallet(offlinePlayer.getUniqueId());
+        int inventoryBalance = inventoryBalanceLookup.applyAsInt(offlinePlayer);
+        return economy().format(inventoryBalance + (int) cachedWallet.orElse(0.0));
     }
 
     @Override
