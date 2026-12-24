@@ -87,7 +87,7 @@ repositories {
 }
 
 dependencies {
-    paperLibrary("com.h2database:h2:2.5.252")
+    paperLibrary("com.h2database:h2:2.6.260")
     paperLibrary("com.mysql:mysql-connector-j:26.10.0")
     implementation("com.zaxxer:HikariCP:7.1.0")
     implementation("commons-dbutils:commons-dbutils:1.8.1")
@@ -113,7 +113,7 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testRuntimeOnly("com.mysql:mysql-connector-j:26.10.0")
     testImplementation("org.mockito:mockito-core:5.25.0")
-    testImplementation("com.h2database:h2:2.5.252")
+    testImplementation("com.h2database:h2:2.6.260")
     testImplementation("com.github.MilkBowl:VaultAPI:1.7.1") {
         isTransitive = false
     }
