@@ -115,13 +115,11 @@ class CachedLookupRegressionTest {
         Database mockDb = mock(Database.class);
         Economy mockEconomy = mock(Economy.class);
         when(mockEconomy.format(0)).thenReturn("0 Emeralds");
-        when(mockEconomy.format(120.0)).thenReturn("120 Emeralds");
         when(mockEconomy.format(35.0)).thenReturn("35 Emeralds");
 
         UUID cachedId = UUID.randomUUID();
         OfflinePlayer cachedPlayer = mock(OfflinePlayer.class);
         when(cachedPlayer.getUniqueId()).thenReturn(cachedId);
-        when(mockEconomy.getBalance(cachedPlayer)).thenReturn(120.0);
         when(mockDb.getUser(cachedId)).thenReturn(new User(cachedId, 35.0, false, null));
 
         when(server.getOfflinePlayerIfCached("Missing")).thenReturn(null);
@@ -129,19 +127,37 @@ class CachedLookupRegressionTest {
         when(server.getOfflinePlayer(anyString()))
                 .thenThrow(new AssertionError("Must not call blocking Server.getOfflinePlayer(String)"));
 
+        io.papermc.paper.threadedregions.scheduler.AsyncScheduler asyncScheduler =
+                mock(io.papermc.paper.threadedregions.scheduler.AsyncScheduler.class);
+        java.util.List<java.util.function.Consumer<io.papermc.paper.threadedregions.scheduler.ScheduledTask>> asyncTasks =
+                new java.util.ArrayList<>();
+        when(asyncScheduler.runNow(eq(plugin), any())).thenAnswer(inv -> {
+            asyncTasks.add(inv.getArgument(1));
+            return mock(io.papermc.paper.threadedregions.scheduler.ScheduledTask.class);
+        });
+
         EmeraldBankPlaceholderExpansion expansion = new EmeraldBankPlaceholderExpansion(plugin);
 
-        try (MockedStatic<EmeraldBank> pluginStatic = mockStatic(EmeraldBank.class)) {
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);
+             MockedStatic<EmeraldBank> pluginStatic = mockStatic(EmeraldBank.class)) {
+            bukkit.when(Bukkit::getAsyncScheduler).thenReturn(asyncScheduler);
             pluginStatic.when(EmeraldBank::database).thenReturn(mockDb);
             pluginStatic.when(EmeraldBank::economy).thenReturn(mockEconomy);
 
             assertEquals("0 Emeralds", expansion.onRequest(null, "balance_Missing"));
             assertEquals("0 Emeralds", expansion.onRequest(null, "wallet_Missing"));
-            assertEquals("120 Emeralds", expansion.onRequest(null, "balance_Alice"));
+            assertEquals("0 Emeralds", expansion.onRequest(null, "balance_Alice"));
+            assertEquals("0 Emeralds", expansion.onRequest(null, "wallet_Alice"));
+            verifyNoInteractions(mockDb);
+
+            assertEquals(1, asyncTasks.size());
+            asyncTasks.removeFirst().accept(mock(io.papermc.paper.threadedregions.scheduler.ScheduledTask.class));
+
+            assertEquals("35 Emeralds", expansion.onRequest(null, "balance_Alice"));
             assertEquals("35 Emeralds", expansion.onRequest(null, "wallet_Alice"));
 
             verify(server, times(2)).getOfflinePlayerIfCached("Missing");
-            verify(server, times(2)).getOfflinePlayerIfCached("Alice");
+            verify(server, times(4)).getOfflinePlayerIfCached("Alice");
             verify(server, never()).getOfflinePlayer(anyString());
         }
     }

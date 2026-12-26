@@ -53,6 +53,8 @@ public final class EmeraldBank extends JavaPlugin implements Listener {
     private Database database;
     @Nullable
     private EssentialsAccess essentialsAccess = null;
+    @Nullable
+    private EmeraldBankPlaceholderExpansion placeholderExpansion = null;
 
     private Settings settings;
 
@@ -119,6 +121,10 @@ public final class EmeraldBank extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         // Plugin shutdown logic
+        if (placeholderExpansion != null) {
+            placeholderExpansion.close();
+            placeholderExpansion = null;
+        }
         if (database != null) database.close();
         getComponentLogger().info(miniMessage().deserialize("Disabled <version>", TagResolver.builder().tag("version", Tag.inserting(Component.text(getPluginMeta().getVersion()))).build()));
     }
@@ -159,7 +165,8 @@ public final class EmeraldBank extends JavaPlugin implements Listener {
             OpenInvAccess.load();
 
         if (getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
-            new EmeraldBankPlaceholderExpansion(this).register();
+            this.placeholderExpansion = new EmeraldBankPlaceholderExpansion(this);
+            this.placeholderExpansion.register();
         }
 
         if (essentialsAccess != null) {
